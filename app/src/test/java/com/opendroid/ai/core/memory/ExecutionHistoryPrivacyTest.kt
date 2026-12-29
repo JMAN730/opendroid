@@ -33,4 +33,31 @@ class ExecutionHistoryPrivacyTest {
             ExecutionHistoryPrivacy.sanitizeDescription("SET_ALARM", "Set an alarm")
         )
     }
+
+    @Test
+    fun `reader action results are stored as summaries`() {
+        val clipboardText = "Clipboard contains: \"Tr0ub4dor&3\""
+        val screenText = "Inbox password is hunter2"
+        val clipboard = ExecutionHistoryPrivacy.sanitizeResult("GET_CLIPBOARD", clipboardText)
+        val screen = ExecutionHistoryPrivacy.sanitizeResult("GET_SCREEN_TEXT", screenText)
+        val notifications = ExecutionHistoryPrivacy.sanitizeResult(
+            "READ_NOTIFICATIONS",
+            "Here are your recent notifications:\n\nFrom: Bank\n  OTP 123456"
+        )
+
+        assertEquals("Read ${clipboardText.length} characters from the clipboard", clipboard)
+        assertFalse(clipboard!!.contains("Tr0ub4dor"))
+        assertEquals("Read ${screenText.length} characters from the screen", screen)
+        assertFalse(screen!!.contains("hunter2"))
+        assertEquals("Read notifications", notifications)
+        assertFalse(notifications!!.contains("123456"))
+    }
+
+    @Test
+    fun `unknown action goals redact credential shapes`() {
+        val goal = ExecutionHistoryPrivacy.sanitizeGoal(
+            "use api_key=sk-abcdefghijklmnopqrstuvwxyz123456 to continue"
+        )
+        assertFalse(goal.contains("sk-abcdefghijklmnopqrstuvwxyz123456"))
+    }
 }

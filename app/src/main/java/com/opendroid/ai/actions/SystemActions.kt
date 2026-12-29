@@ -988,7 +988,9 @@ class SystemActions @Inject constructor(
             return try {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 val clipData = clipboard.primaryClip
-                if (clipData != null && clipData.itemCount > 0) {
+                if (clipData != null && isSensitiveClip(clipData)) {
+                    ActionResult(false, null, "The clipboard is marked sensitive, so I didn't read it.")
+                } else if (clipData != null && clipData.itemCount > 0) {
                     val content = clipData.getItemAt(0).text?.toString() ?: "Empty clipboard"
                     ActionResult(true, "Clipboard contains: \"$content\"", null)
                 } else {
@@ -1140,4 +1142,9 @@ class SystemActions @Inject constructor(
             }
         }
     }
+}
+
+internal fun isSensitiveClip(clipData: android.content.ClipData): Boolean {
+    val extras = clipData.description.extras ?: return false
+    return extras.getBoolean("android.content.extra.IS_SENSITIVE", false)
 }
