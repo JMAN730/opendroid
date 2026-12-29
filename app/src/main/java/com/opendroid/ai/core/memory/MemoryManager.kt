@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import com.opendroid.ai.core.agent.needsLocationContext
 import com.opendroid.ai.core.llm.prompts.neutralizeFenceDelimiters
 import com.opendroid.ai.core.memory.graph.PersonalGrowthEngine
 import javax.inject.Inject
@@ -153,6 +154,10 @@ class MemoryManager @Inject constructor(
             """.trimIndent()
         } else ""
 
+        val locationState = if (needsLocationContext(currentGoal)) {
+            "Location=${workingMemory.resolveLocationContext()}, "
+        } else ""
+
         return """
             [Current Date & Time]
             Date: $currentDate
@@ -163,7 +168,7 @@ class MemoryManager @Inject constructor(
             
             [Working Session State]
             $activePlanStr
-            Device State: Location=${workingMemory.locationContext}, Battery=${workingMemory.batteryLevel}%, WiFi=${workingMemory.wifiState}, Connection=${workingMemory.connectivity}, Internet=${if (workingMemory.isInternetAvailable) "Available" else "NOT AVAILABLE"}
+            Device State: ${locationState}Battery=${workingMemory.batteryLevel}%, WiFi=${workingMemory.wifiState}, Connection=${workingMemory.connectivity}, Internet=${if (workingMemory.isInternetAvailable) "Available" else "NOT AVAILABLE"}
             $growthSection
             $notifSection
         """.trimIndent()

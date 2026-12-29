@@ -7,8 +7,11 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.opendroid.ai.core.llm.PlanningRequestRewriter
+import com.opendroid.ai.core.llm.buildPlanningRequest
 import com.opendroid.ai.core.memory.WorkingMemory
 import com.opendroid.ai.data.db.MigrationTestApplication
+import com.opendroid.ai.data.models.ChatMessage
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -24,6 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -65,7 +69,7 @@ class DeviceStateLocationTest {
         val shown = workingMemory.locationContext
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
 
-        assertEquals("51.51, -0.13", shown)
+        assertEquals("Unknown", shown)
         assertTrue("location read blocked for $elapsedMs ms", elapsedMs < 1000)
         assertFalse("geocoder ran on the main thread", calledOnMain.contains(true))
     }
@@ -75,7 +79,7 @@ class DeviceStateLocationTest {
         val provider = DeviceStateProvider(context, ReverseGeocoder { _, _ -> "London, United Kingdom" })
         val workingMemory = WorkingMemory(context, provider)
 
-        assertEquals("51.51, -0.13", workingMemory.locationContext)
+        assertEquals("Unknown", workingMemory.locationContext)
 
         val published = withTimeout(2000) { workingMemory.resolvedLocation.first { it != null } }
         assertEquals("London, United Kingdom", published!!.second)
@@ -117,15 +121,91 @@ class DeviceStateLocationTest {
     }
 
     @Test
-    fun `a geocoder that never answers falls back to coordinates after the timeout`() = runBlocking {
+    fun `a geocoder that never answers falls back to Unknown after the timeout`() = runBlocking {
         val provider = DeviceStateProvider(
             context,
             ReverseGeocoder { _, _ -> awaitCancellation() },
             geocodeTimeoutMs = 50
         )
 
-        assertEquals("51.51, -0.13", provider.refreshLocationContext(LAT, LNG))
-        assertEquals("51.51, -0.13", provider.getLocationContext())
+        assertEquals("Unknown", provider.refreshLocationContext(LAT, LNG))
+        assertEquals("Unknown", provider.getLocationContext())
+        assertNoCoordinates(provider.getFullStateString())
+    }
+
+    @Test
+    fun `a failing or empty geocoder never puts coordinates in the location`() = runBlocking {
+        val geocoders = listOf(
+            ReverseGeocoder { _, _ -> throw IOException("Service not Available") },
+            ReverseGeocoder { _, _ -> null },
+            ReverseGeocoder { _, _ -> "" }
+        )
+        listOf(LAT to LNG, 51.501364 to -0.141890).forEach { (lat, lng) ->
+            setLastKnownLocation(lat, lng)
+            geocoders.forEach { geocoder ->
+                val provider = DeviceStateProvider(context, geocoder)
+
+                assertEquals("Unknown", provider.refreshLocationContext(lat, lng))
+                assertEquals("Unknown", provider.resolveLocationContext())
+                assertNoCoordinates(provider.getLocationContext())
+                assertNoCoordinates(provider.getFullStateString())
+                assertNoCoordinates(planningPrompt(provider, "what's the weather today?"))
+            }
+        }
+    }
+
+    @Test
+    fun `the planning prompt carries the location only for requests that need it`() = runBlocking {
+        val provider = DeviceStateProvider(context, ReverseGeocoder { _, _ -> "London, United Kingdom" })
+        assertEquals("London, United Kingdom", provider.resolveLocationContext())
+
+        listOf("tell me a joke", "call mom", "show me the roadmap", "when does my train leave").forEach { query ->
+            val prompt = planningPrompt(provider, query)
+            assertFalse(query, prompt.contains("London, United Kingdom"))
+            assertFalse(query, prompt.contains("Location:"))
+            assertNoCoordinates(prompt)
+        }
+        listOf(
+            "what's the weather today?",
+            "directions to the airport",
+            "open maps",
+            "coffee near me",
+            "find a restaurant"
+        ).forEach { query ->
+            assertTrue(query, planningPrompt(provider, query).contains("Location: London, United Kingdom"))
+        }
+    }
+
+    @Test
+    fun `an unknown place name leaves GET_WEATHER to resolve the location on the device`() {
+        val provider = DeviceStateProvider(context, ReverseGeocoder { _, _ -> null })
+
+        val prompt = planningPrompt(provider, "what's the weather today?")
+
+        assertTrue(prompt.contains("Location: Unknown"))
+        assertTrue(prompt.contains("set location to \"current location\""))
+        assertFalse(prompt.contains("use ASK_USER to ask for city name"))
+    }
+
+    private fun planningPrompt(provider: DeviceStateProvider, query: String): String =
+        PlanningRequestRewriter(
+            classifyComplexity = { QueryComplexity.SIMPLE },
+            registeredActions = { emptyList() },
+            deviceState = provider::getPromptStateString
+        ).rewrite(
+            buildPlanningRequest(
+                userMsg = ChatMessage("1", query, ChatMessage.Sender.USER),
+                relevantContext = "",
+                isOnDevice = false,
+                temperature = 0.1f,
+                maxTokens = 1500
+            )
+        ).systemPrompt
+
+    private fun assertNoCoordinates(text: String) {
+        listOf("51.5014", "-0.1419", "51.51", "-0.13", "51.50", "-0.14", "51.5074", "-0.1278").forEach {
+            assertFalse("$it found in: $text", text.contains(it))
+        }
     }
 
     private fun setLastKnownLocation(lat: Double, lng: Double) {

@@ -112,7 +112,7 @@ fun PrivacyPolicyScreen(
                     title = "2. DATA COLLECTION",
                     content = "OpenDroid processes the following data locally on your device:\n\n" +
                             "• Voice commands and text queries you provide\n" +
-                            "• Device state information (battery level, WiFi status, connectivity)\n" +
+                            "• Device state information (battery level, WiFi status, connectivity, and your city or region when location is granted)\n" +
                             "• Contact names for resolving communication actions\n" +
                             "• Conversation history for context-aware responses\n" +
                             "• User preferences and semantic memory facts you share\n\n" +
@@ -128,6 +128,7 @@ fun PrivacyPolicyScreen(
                             "to generate responses and action plans. Each provider has its own privacy policy governing how they handle your data.\n\n" +
                             "• Your API keys are stored locally on your device and are never transmitted to OpenDroid servers.\n" +
                             "• Query data sent to LLM providers is subject to their respective privacy policies.\n" +
+                            "• Your city or region is included with a query only when it is about weather, directions, maps, or nearby places. GPS coordinates are not added to these queries.\n" +
                             "• You can switch providers or use local models (Ollama) at any time to keep data fully on-device."
                 )
             }
@@ -144,7 +145,7 @@ fun PrivacyPolicyScreen(
                             "• SMS — For sending text messages\n" +
                             "• Camera — For taking photos/flashlight control\n" +
                             "• Storage — For file management actions\n" +
-                            "• Location — For weather and directions features\n\n" +
+                            "• Location — For weather, directions, maps, and nearby places. Your city or region is shared with your LLM provider only for those requests\n\n" +
                             "All permissions are optional. Features requiring ungranted permissions will gracefully degrade or prompt you."
                 )
             }

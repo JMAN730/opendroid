@@ -39,6 +39,10 @@ class WorkingMemory @Inject constructor(
             return loc
         }
 
+    /** [locationContext] for a prompt that needs it, waiting briefly for an uncached place name. */
+    internal suspend fun resolveLocationContext(): String =
+        deviceStateProvider.resolveLocationContext().also { location = it }
+
     /** Emits when a background place-name lookup finishes, so readers of [locationContext] can refresh. */
     val resolvedLocation: StateFlow<Pair<String, String>?>
         get() = deviceStateProvider.resolvedLocation
