@@ -17,7 +17,11 @@ import com.opendroid.ai.core.voice.TextToSpeechEngine
 import com.opendroid.ai.core.voice.VoiceApprovalIntent
 import com.opendroid.ai.core.voice.PendingApprovalListen
 import com.opendroid.ai.core.voice.VoiceApprovalParser
+import com.opendroid.ai.core.voice.UNLOCK_PHONE_FIRST
 import com.opendroid.ai.core.voice.WakeWordDetector
+import com.opendroid.ai.core.voice.isKeyguardLocked
+import com.opendroid.ai.core.voice.shouldAcceptSpokenApproval
+import com.opendroid.ai.core.voice.shouldAcceptVoiceCommand
 import com.opendroid.ai.core.voice.shouldListenForWakeWord
 import com.opendroid.ai.data.models.Plan
 import com.opendroid.ai.data.repository.SettingsRepository
@@ -139,13 +143,17 @@ class OpenDroidService : Service() {
                     // Armed with the prompt's own id before it is queued, so only the
                     // prompt finishing opens the mic, never an earlier utterance.
                     val promptId = UUID.randomUUID().toString()
-                    if (wakeWordEnabled) {
+                    if (wakeWordEnabled && shouldAcceptSpokenApproval(isKeyguardLocked(this@OpenDroidService))) {
                         pendingApprovalListen.arm(state.plan.planId)
                         approvalListenGate.armFor(promptId)
                     } else {
                         approvalListenGate.disarm()
                     }
-                    textToSpeechEngine.speak(PlanApprovalSummary.spokenPrompt(state.plan), utteranceId = promptId)
+                    if (shouldAcceptVoiceCommand(isKeyguardLocked(this@OpenDroidService))) {
+                        textToSpeechEngine.speak(PlanApprovalSummary.spokenPrompt(state.plan), utteranceId = promptId)
+                    } else {
+                        textToSpeechEngine.speak(UNLOCK_PHONE_FIRST)
+                    }
                 }
             }
         }
@@ -168,7 +176,10 @@ class OpenDroidService : Service() {
 
     private fun startWakeWordDetection() {
         wakeWordDetector.startListening {
-            // Wake word detected! Prompt user with a sound or greeting and start listing for query
+            if (!shouldAcceptVoiceCommand(isKeyguardLocked(this))) {
+                textToSpeechEngine.speak(UNLOCK_PHONE_FIRST)
+                return@startListening
+            }
             textToSpeechEngine.speak("OpenDroid online.")
             startListeningForQuery()
         }
@@ -184,12 +195,14 @@ class OpenDroidService : Service() {
         // Start speech recognizer for query input
         speechRecognitionEngine.startListening(
             onResult = { query ->
-                agentLoop.processQuery(query, this)
+                if (!shouldAcceptVoiceCommand(isKeyguardLocked(this))) {
+                    textToSpeechEngine.speak(UNLOCK_PHONE_FIRST)
+                    agentLoop.setAgentState(AgentState.Idle)
+                } else {
+                    agentLoop.processQuery(query, this)
+                }
                 if (wakeWordEnabled) {
-                    wakeWordDetector.startListening {
-                        textToSpeechEngine.speak("OpenDroid online.")
-                        startListeningForQuery()
-                    }
+                    startWakeWordDetection()
                 } else {
                     agentLoop.setAgentState(AgentState.Idle)
                 }
@@ -197,10 +210,7 @@ class OpenDroidService : Service() {
             onError = { _ ->
                 agentLoop.setAgentState(AgentState.Idle)
                 if (wakeWordEnabled) {
-                    wakeWordDetector.startListening {
-                        textToSpeechEngine.speak("OpenDroid online.")
-                        startListeningForQuery()
-                    }
+                    startWakeWordDetection()
                 }
             }
         )
@@ -213,13 +223,22 @@ class OpenDroidService : Service() {
      * nothing spoken may widen the allowlist.
      */
     private fun startListeningForApproval(planId: String) {
+        if (!shouldAcceptSpokenApproval(isKeyguardLocked(this))) {
+            textToSpeechEngine.speak(UNLOCK_PHONE_FIRST)
+            if (wakeWordEnabled) startWakeWordDetection()
+            return
+        }
         wakeWordDetector.stopListening()
         speechRecognitionEngine.startListening(
             onResult = { utterance ->
-                when (VoiceApprovalParser.parse(utterance)) {
-                    VoiceApprovalIntent.APPROVE -> agentLoop.approveProposedPlan(this, planId)
-                    VoiceApprovalIntent.REJECT -> agentLoop.rejectProposedPlan()
-                    VoiceApprovalIntent.NONE -> Unit
+                if (!shouldAcceptSpokenApproval(isKeyguardLocked(this))) {
+                    textToSpeechEngine.speak(UNLOCK_PHONE_FIRST)
+                } else {
+                    when (VoiceApprovalParser.parse(utterance)) {
+                        VoiceApprovalIntent.APPROVE -> agentLoop.approveProposedPlan(this, planId)
+                        VoiceApprovalIntent.REJECT -> agentLoop.rejectProposedPlan()
+                        VoiceApprovalIntent.NONE -> Unit
+                    }
                 }
                 if (wakeWordEnabled) startWakeWordDetection()
             },
@@ -233,7 +252,11 @@ class OpenDroidService : Service() {
         // The service is already stopping; a sticky restart would only be refused again.
         if (!foregroundStarted) return START_NOT_STICKY
         if (intent?.action == ACTION_TRIGGER_RECORD) {
-            startListeningForQuery()
+            if (!shouldAcceptVoiceCommand(isKeyguardLocked(this))) {
+                textToSpeechEngine.speak(UNLOCK_PHONE_FIRST)
+            } else {
+                startListeningForQuery()
+            }
         }
         return START_STICKY
     }
