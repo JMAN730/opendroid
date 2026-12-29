@@ -70,6 +70,10 @@ class HistoryViewModel @Inject constructor(
                 }
 
                 val history = MacroRecording.runContaining(taskHistoryDao.getTaskHistoryForPlan(planId), logId)
+                MacroRecording.redactedStepLabel(history)?.let { label ->
+                    onResult("Can't save this as a macro: $label has a redacted value.")
+                    return@launch
+                }
                 val stepsJson = MacroRecording.serializeCompletedTask(history)
                 if (stepsJson == null) {
                     onResult("Only fully successful task history can be saved as a macro.")

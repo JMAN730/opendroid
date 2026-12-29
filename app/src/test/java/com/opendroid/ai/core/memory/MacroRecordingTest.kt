@@ -10,34 +10,47 @@ import org.junit.Test
 
 class MacroRecordingTest {
     @Test
-    fun `completed task serialization is stable and redacts credentials`() {
+    fun `completed task serialization is stable`() {
         val first = history(
             id = 1,
             action = "CALL_API",
-            params = "{\"z\":\"ordinary\",\"apiKey\":\"not-a-real-key\"}",
+            params = "{\"z\":\"ordinary\",\"path\":\"/tmp/a\"}",
             timestamp = 20
         )
         val second = history(
             id = 2,
             action = "SHOW_RESULT",
-            params = "{\"token\":\"sk-test-secret-value\",\"a\":\"ok\"}",
+            params = "{\"message\":\"ok\",\"a\":\"ok\"}",
             timestamp = 10
         )
 
         val jsonOne = MacroRecording.serializeCompletedTask(listOf(first, second))
         val jsonTwo = MacroRecording.serializeCompletedTask(
             listOf(
-                second.copy(paramsJson = "{\"a\":\"ok\",\"token\":\"sk-test-secret-value\"}"),
-                first.copy(paramsJson = "{\"apiKey\":\"not-a-real-key\",\"z\":\"ordinary\"}")
+                second.copy(paramsJson = "{\"a\":\"ok\",\"message\":\"ok\"}"),
+                first.copy(paramsJson = "{\"path\":\"/tmp/a\",\"z\":\"ordinary\"}")
             )
         )
 
         assertEquals(jsonOne, jsonTwo)
         assertTrue(jsonOne!!.contains("recorded-step-1"))
         assertTrue(jsonOne.indexOf("SHOW_RESULT") < jsonOne.indexOf("CALL_API"))
-        assertFalse(jsonOne.contains("sk-test-secret-value"))
-        assertFalse(jsonOne.contains("not-a-real-key"))
-        assertTrue(jsonOne.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun `history with redacted params cannot be saved as a macro`() {
+        val sanitized = ExecutionHistoryPrivacy.sanitizeParams(
+            "WRITE_FILE",
+            mapOf("filePath" to "c.yaml", "content" to "api-key: abc\nport: 1")
+        )
+        val row = history(
+            id = 1,
+            action = "WRITE_FILE",
+            params = """{"content":"${sanitized["content"]}","filePath":"c.yaml"}"""
+        )
+
+        assertNull(MacroRecording.stepsFromCompletedTask(listOf(row)))
+        assertEquals("step 1 (WRITE_FILE)", MacroRecording.redactedStepLabel(listOf(row)))
     }
 
     @Test
