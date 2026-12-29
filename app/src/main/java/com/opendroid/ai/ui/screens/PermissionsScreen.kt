@@ -740,7 +740,7 @@ private fun cardTitle(card: PermissionCardId): String = when (card) {
 }
 
 private fun cardDescription(card: PermissionCardId): String = when (card) {
-    PermissionCardId.MICROPHONE -> "Needed for wake word and speech recognition."
+    PermissionCardId.MICROPHONE -> "Needed for speech recognition. Continuous wake-word listening is a separate opt-in and is off by default."
     PermissionCardId.LOCATION ->
         "Needed for weather, directions, maps, and nearby places. Your city is shared with your AI provider only for requests like these."
     PermissionCardId.SMS_TELEPHONY -> "Needed to read and send messages, and place calls."

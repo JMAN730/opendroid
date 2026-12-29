@@ -1,37 +1,22 @@
 package com.opendroid.ai.core.voice
 
 import android.content.Context
-import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import java.util.Locale
 
 class WakeWordDetector(private val context: Context) {
 
     private var speechRecognizer: SpeechRecognizer? = null
-    private var intent: Intent? = null
     private var onWakeWordDetectedCallback: (() -> Unit)? = null
     private var isListening = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val restartRunnable = Runnable {
         startSpeechListening()
-    }
-
-    init {
-        initializeRecognizer()
-    }
-
-    private fun initializeRecognizer() {
-        intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        }
     }
 
     fun startListening(onWakeWordDetected: () -> Unit) {
@@ -44,18 +29,36 @@ class WakeWordDetector(private val context: Context) {
     private fun startSpeechListening() {
         if (!isListening) return
 
-        // Clean up previous instance before creating a new one
         cleanupRecognizer()
 
-        if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            try {
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            } catch (e: Exception) {
-                scheduleRestart()
-                return
-            }
+        val onDeviceAvailable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         } else {
-            scheduleRestart()
+            false
+        }
+        val kind = wakeWordRecognizerKind(
+            sdkInt = Build.VERSION.SDK_INT,
+            onDeviceAvailable = onDeviceAvailable,
+            recognitionAvailable = SpeechRecognizer.isRecognitionAvailable(context)
+        )
+        if (kind == WakeWordRecognizerKind.UNAVAILABLE) {
+            return
+        }
+
+        try {
+            speechRecognizer = when (kind) {
+                WakeWordRecognizerKind.ON_DEVICE -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                    } else {
+                        null
+                    }
+                }
+                WakeWordRecognizerKind.OFFLINE_PREFERRED ->
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                WakeWordRecognizerKind.UNAVAILABLE -> null
+            }
+        } catch (e: Exception) {
             return
         }
 
@@ -65,9 +68,8 @@ class WakeWordDetector(private val context: Context) {
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
-            
+
             override fun onError(error: Int) {
-                // Restart listening loop on error or timeout after a delay
                 scheduleRestart()
             }
 
@@ -100,7 +102,7 @@ class WakeWordDetector(private val context: Context) {
         })
 
         try {
-            speechRecognizer?.startListening(intent)
+            speechRecognizer?.startListening(wakeWordRecognizerIntent())
         } catch (e: Exception) {
             scheduleRestart()
         }
@@ -113,7 +115,6 @@ class WakeWordDetector(private val context: Context) {
     private fun scheduleRestart() {
         handler.removeCallbacks(restartRunnable)
         if (isListening) {
-            // Post restart with 1000ms delay to let the audio system settle and prevent rapid flickering/beeping
             handler.postDelayed(restartRunnable, 1000)
         }
     }

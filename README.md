@@ -91,7 +91,7 @@ Captures screenshots via Accessibility API and feeds them to vision-capable LLMs
 ```
 
 ### 🎙️ Voice Interface
-- **Offline wake word** detection — say *"OpenDroid"* to activate
+- **Opt-in offline wake word** detection — say *"OpenDroid"* to activate after enabling it in Settings
 - **Speech-to-text** for hands-free commands
 - **Text-to-speech** with ElevenLabs premium voice support
 
