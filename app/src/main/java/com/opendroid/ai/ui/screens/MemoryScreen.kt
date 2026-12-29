@@ -70,6 +70,10 @@ fun MemoryScreen(
     
     var newKey by remember { mutableStateOf("") }
     var newValue by remember { mutableStateOf("") }
+    var pendingWipe by remember { mutableStateOf<MemoryScreenTab?>(null) }
+    val sessions by viewModel.chatSessions.collectAsState()
+    val macros by viewModel.macrosList.collectAsState()
+    val memories by viewModel.memoriesList.collectAsState()
 
     Scaffold(
         topBar = {
@@ -85,15 +89,7 @@ fun MemoryScreen(
                     )
                 },
                 actions = {
-                    TextButton(onClick = {
-                        when (selectedTab) {
-                            MemoryScreenTab.GROWTH_GRAPH -> viewModel.clearMemoryTier(MemoryTier.LEARNED_PATTERN)
-                            MemoryScreenTab.SEMANTIC -> viewModel.clearMemories(MemoryType.SEMANTIC)
-                            MemoryScreenTab.WORKING -> viewModel.clearMemories(MemoryType.WORKING)
-                            MemoryScreenTab.EPISODIC -> viewModel.clearMemories(MemoryType.EPISODIC)
-                            MemoryScreenTab.PROCEDURAL -> viewModel.clearMemories(MemoryType.PROCEDURAL)
-                        }
-                    }) {
+                    TextButton(onClick = { pendingWipe = selectedTab }) {
                         Text("Wipe Category", color = AccentRed, fontSize = 12.sp)
                     }
                 },
@@ -139,6 +135,16 @@ fun MemoryScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            if (selectedTab == MemoryScreenTab.EPISODIC) {
+                Text(
+                    text = "This tab shows the current chat. Wipe Category deletes the message history of every chat.",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
             // Search Bar & Add Button (Conditional)
             if (selectedTab != MemoryScreenTab.WORKING) {
                 Row(
@@ -151,7 +157,7 @@ fun MemoryScreen(
                         placeholder = {
                             val hint = when (selectedTab) {
                                 MemoryScreenTab.GROWTH_GRAPH -> "Search Knowledge Graph..."
-                                MemoryScreenTab.EPISODIC -> "Search conversation logs..."
+                                MemoryScreenTab.EPISODIC -> "Search this chat's logs..."
                                 MemoryScreenTab.PROCEDURAL -> "Search macros..."
                                 else -> "Search facts..."
                             }
@@ -214,6 +220,58 @@ fun MemoryScreen(
             }
         }
     }
+
+    pendingWipe?.let { tab ->
+        val copy = wipeConfirmationCopy(
+            tab = tab,
+            sessionCount = sessions.size,
+            macroCount = macros.size,
+            memoryCount = memories.count { it.type == MemoryType.SEMANTIC }
+        )
+        AlertDialog(
+            onDismissRequest = { pendingWipe = null },
+            title = { Text(copy.first, color = TextPrimary) },
+            text = { Text(copy.second, color = TextSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (tab) {
+                        MemoryScreenTab.GROWTH_GRAPH -> viewModel.clearMemoryTier(MemoryTier.LEARNED_PATTERN)
+                        MemoryScreenTab.SEMANTIC -> viewModel.clearMemories(MemoryType.SEMANTIC)
+                        MemoryScreenTab.WORKING -> viewModel.clearMemories(MemoryType.WORKING)
+                        MemoryScreenTab.EPISODIC -> viewModel.clearMemories(MemoryType.EPISODIC)
+                        MemoryScreenTab.PROCEDURAL -> viewModel.clearMemories(MemoryType.PROCEDURAL)
+                    }
+                    pendingWipe = null
+                }) {
+                    Text("Delete", color = AccentRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingWipe = null }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            },
+            containerColor = DarkSurface
+        )
+    }
+}
+
+internal fun wipeConfirmationCopy(
+    tab: MemoryScreenTab,
+    sessionCount: Int,
+    macroCount: Int,
+    memoryCount: Int
+): Pair<String, String> = when (tab) {
+    MemoryScreenTab.EPISODIC -> "Wipe every chat?" to
+        "Delete the message history of all $sessionCount chats? This can't be undone. This tab only shows the current chat."
+    MemoryScreenTab.PROCEDURAL -> "Wipe macros?" to
+        "Delete all $macroCount macros? This can't be undone."
+    MemoryScreenTab.SEMANTIC -> "Wipe long-term memory?" to
+        "Delete all $memoryCount long-term memories? This can't be undone."
+    MemoryScreenTab.WORKING -> "Wipe temporary memory?" to
+        "Delete temporary working memory? This can't be undone."
+    MemoryScreenTab.GROWTH_GRAPH -> "Wipe learned patterns?" to
+        "Delete learned patterns from the knowledge graph? This can't be undone."
 }
 
 @Composable
@@ -561,7 +619,7 @@ fun EpisodicMemoryView(viewModel: MemoryViewModel, searchQuery: String) {
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "No episodic chat logs recorded.",
+                text = "No messages in the current chat.",
                 color = TextSecondary,
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace
