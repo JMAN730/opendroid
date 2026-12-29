@@ -193,6 +193,12 @@ class AutoApprovalPolicyTest {
     }
 
     @Test
+    fun `AUTO never auto-approves an unexpanded RUN_MACRO even when granted`() {
+        assertFalse(AutoApprovalPolicy.shouldAutoApprove(AutoMode.AUTO, granted + "RUN_MACRO", plan("RUN_MACRO")))
+        assertEquals(listOf("RUN_MACRO"), AutoApprovalPolicy.blockedActions(granted + "RUN_MACRO", plan("RUN_MACRO").steps))
+    }
+
+    @Test
     fun `blank primary action is ignored`() {
         val steps = listOf(step("s0", "   "))
         assertTrue(

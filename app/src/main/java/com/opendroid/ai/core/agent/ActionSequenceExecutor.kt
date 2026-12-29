@@ -127,10 +127,15 @@ class ActionSequenceExecutor(
     /**
      * Runs a complete saved macro. Later steps are not dispatched after a
      * failure, so the returned result cannot claim work that did not happen.
+     *
+     * neverAutoApprove steps are refused unless [approvedActions] names them.
+     * A missing set fails closed: a granted RUN_MACRO must not smuggle
+     * DELETE_FILE or PAY_UPI through this path.
      */
     suspend fun execute(
         steps: List<PlanStep>,
-        context: Context
+        context: Context,
+        approvedActions: Set<String>? = null
     ): ActionResult {
         if (steps.isEmpty()) {
             return ActionResult.Failure("Macro contains no executable steps.")
@@ -141,6 +146,12 @@ class ActionSequenceExecutor(
 
         orderedSteps.forEachIndexed { index, step ->
             currentCoroutineContext().ensureActive()
+            refusedNeverAutoApprove(step, approvedActions)?.let { refused ->
+                val actionName = refused.ifBlank { "unknown action" }
+                return ActionResult.Failure(
+                    "Macro stopped at step ${index + 1} ($actionName): this action requires approval."
+                )
+            }
             val execution = executeStep(step, completedResults, context)
             val result = execution.finalResult
             if (result is ActionResult.Declined) return result
@@ -163,5 +174,13 @@ class ActionSequenceExecutor(
                 "message" to "Macro completed successfully (${orderedSteps.size} steps)."
             )
         )
+    }
+
+    private fun refusedNeverAutoApprove(step: PlanStep, approvedActions: Set<String>?): String? {
+        val candidates = listOf(step.action, step.fallback).filter { it.isNotBlank() }
+        return candidates.firstOrNull { action ->
+            ActionSchema.isNeverAutoApprove(action) &&
+                (approvedActions == null || action !in approvedActions)
+        }
     }
 }

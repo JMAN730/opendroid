@@ -30,9 +30,6 @@ object AutoApprovalPolicy {
         "PRESS_ENTER"
     )
 
-    private fun blocksAutoRun(action: String): Boolean =
-        ActionSchema.isNeverAutoApprove(action) || action in GENERIC_UI_ACTIONS
-
     /**
      * [userText] is the request the plan answers. In AUTO, a conditional request
      * ("if it rains, text my wife …") whose plan acts before any step checks the
@@ -46,7 +43,7 @@ object AutoApprovalPolicy {
             .flatMap {
                 step -> listOfNotNull(step.action.takeIf { it.isNotBlank() }, step.fallback.takeIf { it.isNotBlank() })
             }
-            .none { blocksAutoRun(it) || it !in granted } &&
+            .none { blocksAutoApproval(it, granted) } &&
             !(IntentClassifier.hasConditionalMarker(userText) && actsBeforeChecking(plan.steps))
     }
 
@@ -69,11 +66,21 @@ object AutoApprovalPolicy {
             listOfNotNull(step.action.takeIf { it.isNotBlank() }, step.fallback.takeIf { it.isNotBlank() })
         }
             .distinct()
-            .filter { it !in granted || blocksAutoRun(it) }
+            .filter { blocksAutoApproval(it, granted) }
 
     /** Only known actions that are neither neverAutoApprove nor generic UI primitives may be granted. */
     fun isGrantable(actionName: String): Boolean =
         ActionSchema.ALL_ACTIONS.any { it.name == actionName } &&
             !ActionSchema.isNeverAutoApprove(actionName) &&
             actionName !in GENERIC_UI_ACTIONS
+
+    /**
+     * Unexpanded [MacroPlanExpander.RUN_MACRO] hides the stored steps, so AUTO
+     * cannot treat a grant of the wrapper as approval of those steps.
+     */
+    internal fun blocksAutoApproval(action: String, granted: Set<String>): Boolean =
+        action.equals(MacroPlanExpander.RUN_MACRO, ignoreCase = true) ||
+            ActionSchema.isNeverAutoApprove(action) ||
+            action in GENERIC_UI_ACTIONS ||
+            action !in granted
 }
