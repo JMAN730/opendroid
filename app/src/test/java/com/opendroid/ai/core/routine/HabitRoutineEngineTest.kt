@@ -11,14 +11,26 @@ import com.opendroid.ai.core.memory.graph.KnowledgeCategory
 import com.opendroid.ai.core.memory.graph.KnowledgeNode
 import com.opendroid.ai.core.memory.graph.MemoryTier
 import com.opendroid.ai.core.memory.graph.PersonalGrowthEngine
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.opendroid.ai.core.security.CredentialStoreResult
+import com.opendroid.ai.core.security.ProviderCredentialId
+import com.opendroid.ai.core.security.ProviderCredentialRecoveryState
+import com.opendroid.ai.core.security.ProviderCredentialStore
 import com.opendroid.ai.core.security.SensitiveMemoryStore
 import com.opendroid.ai.data.db.dao.*
 import com.opendroid.ai.data.db.entities.*
 import com.opendroid.ai.data.models.RoutineStatus
 import com.opendroid.ai.data.repository.MemoryRepository
+import com.opendroid.ai.data.repository.SettingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -38,6 +50,7 @@ class HabitRoutineEngineTest {
     private lateinit var executedActions: MutableList<String>
     private lateinit var actionSequenceExecutor: ActionSequenceExecutor
     private lateinit var engine: HabitRoutineEngine
+    private lateinit var settingsRepository: SettingsRepository
     private val nodeJson = Json { ignoreUnknownKeys = true }
 
     @Before
@@ -46,6 +59,18 @@ class HabitRoutineEngineTest {
         macroDao = FakeMacroDao()
         notificationDao = FakeNotificationDao()
         memoryDao = FakeMemoryDao()
+        settingsRepository = SettingsRepository(
+            dataStore = PreferenceDataStoreFactory.create(
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+                produceFile = {
+                    Files.createTempDirectory("opendroid-habit-test")
+                        .resolve("settings.preferences_pb")
+                        .toFile()
+                }
+            ),
+            providerCredentialStore = EmptyCredentialStore(),
+            runStartupMigration = false
+        )
         val memoryRepository = MemoryRepository(
             memoryDao = memoryDao,
             taskHistoryDao = FakeTaskHistoryDao(),
@@ -72,8 +97,34 @@ class HabitRoutineEngineTest {
             macroDao = macroDao,
             notificationDao = notificationDao,
             personalGrowthEngine = dagger.Lazy { personalGrowthEngine },
-            actionSequenceExecutor = dagger.Lazy { actionSequenceExecutor }
+            actionSequenceExecutor = dagger.Lazy { actionSequenceExecutor },
+            settingsRepository = settingsRepository
         )
+        runBlocking {
+            settingsRepository.updateConfig { it.copy(habitLearningEnabled = true) }
+        }
+    }
+
+    @Test
+    fun `recordAppOpen stores nothing while habit learning is off`() = runBlocking {
+        settingsRepository.updateConfig { it.copy(habitLearningEnabled = false) }
+
+        engine.recordAppOpen("com.whatsapp")
+        engine.recordAppOpen("com.tinder")
+        delay(100)
+
+        assertEquals(0, habitDao.getEventCount())
+    }
+
+    @Test
+    fun `a suggested routine is not written into prompt memory`() = runBlocking {
+        seedWeekdayMorningEvents()
+        engine.detectRoutines(lookbackDays = 14, minRepetitions = 3)
+
+        assertTrue(nodesForRoutine("routine_weekday_morning").isEmpty())
+        val prompt = personalGrowthEngine.generateSynthesizedContext()
+        assertFalse(prompt.contains("Gmail"))
+        assertFalse(prompt.contains("Morning Routine"))
     }
 
     @Test
@@ -118,6 +169,7 @@ class HabitRoutineEngineTest {
             Thread.sleep(20) // a fresh clock tick per run, as on a device (Windows ticks are ~16 ms)
         }
 
+        engine.approveRoutine("routine_weekday_morning")
         assertEquals(1, nodesForRoutine("routine_weekday_morning").size)
     }
 
@@ -164,9 +216,10 @@ class HabitRoutineEngineTest {
         assertTrue(personalGrowthEngine.getSnapshot().nodes.values.any { it.label == "Favourite food" })
         assertTrue(memoryDao.getAllMemories().none { it.key.startsWith("pkg_node_explicit_morning") })
 
-        // A later detection reuses the migrated node rather than adding another.
+        // Approving reuses the migrated node rather than adding another.
         seedWeekdayMorningEvents()
         engine.detectRoutines(lookbackDays = 14, minRepetitions = 3)
+        engine.approveRoutine("routine_weekday_morning")
         assertEquals(1, nodesForRoutine("routine_weekday_morning").size)
     }
 
@@ -572,4 +625,27 @@ class FakeSensitiveMemoryStore : SensitiveMemoryStore {
     override fun listKeys(): Set<String> = data.keys
     override fun getAllDecrypted(): Map<String, String> = data.toMap()
     override fun clearAll(): Boolean { data.clear(); return true }
+}
+
+private class EmptyCredentialStore : ProviderCredentialStore {
+    override val recoveryState: StateFlow<ProviderCredentialRecoveryState> =
+        MutableStateFlow(ProviderCredentialRecoveryState.Ready)
+
+    override fun read(credential: ProviderCredentialId): CredentialStoreResult<String?> =
+        CredentialStoreResult.Success(null)
+
+    override fun readProviderApiKeys(): CredentialStoreResult<Map<String, String>> =
+        CredentialStoreResult.Success(emptyMap())
+
+    override fun write(credential: ProviderCredentialId, value: String): CredentialStoreResult<Unit> =
+        CredentialStoreResult.Success(Unit)
+
+    override fun remove(credential: ProviderCredentialId): CredentialStoreResult<Unit> =
+        CredentialStoreResult.Success(Unit)
+
+    override fun migrateLegacyCredentials(): CredentialStoreResult<Unit> =
+        CredentialStoreResult.Success(Unit)
+
+    override fun resetForReentry(): CredentialStoreResult<Unit> =
+        CredentialStoreResult.Success(Unit)
 }

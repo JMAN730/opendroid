@@ -139,7 +139,7 @@ fun PrivacyPolicyScreen(
                     title = "4. DEVICE PERMISSIONS",
                     content = "OpenDroid requests the following permissions to function:\n\n" +
                             "• Microphone — For voice command input\n" +
-                            "• Accessibility Service — For automating app interactions (WhatsApp, etc.)\n" +
+                            "• Accessibility Service — For automating app interactions (WhatsApp, etc.). Habit learning is a separate opt-in and is off by default\n" +
                             "• Contacts — For resolving contact names to phone numbers\n" +
                             "• Phone — For placing calls\n" +
                             "• SMS — For sending text messages\n" +
@@ -162,8 +162,9 @@ fun PrivacyPolicyScreen(
                             "• Does NOT run in the background without your command\n" +
                             "• Does NOT read passwords or banking information\n" +
                             "• Does NOT record or log screen content passively\n" +
-                            "• Does NOT collect, store, or transmit any data observed through the Accessibility Service to external servers\n\n" +
-                            "The service is used solely to perform on-screen actions you request, such as tapping buttons or typing text in other apps. " +
+                            "• Does NOT collect, store, or transmit screen content observed through the Accessibility Service to external servers\n" +
+                            "• Does NOT log which apps you open unless you turn on habit learning in Routines\n\n" +
+                            "The service is used to perform on-screen actions you request, such as tapping buttons or typing text in other apps. " +
                             "You can revoke Accessibility Service access at any time from Android Settings > Accessibility > OpenDroid."
                 )
             }
