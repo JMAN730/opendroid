@@ -52,7 +52,7 @@ class LLMProviderFactory @Inject constructor(
     private val planningRequestRewriter = PlanningRequestRewriter(
         classifyComplexity = { intentClassifier.get().classifyComplexity(it) },
         registeredActions = { actionDispatcher.get().getAllRegisteredActions() },
-        deviceState = { deviceStateProvider.getFullStateString() }
+        deviceState = { query -> deviceStateProvider.getPromptStateString(query) }
     )
 
     fun getProviderByName(name: String): LLMProvider {

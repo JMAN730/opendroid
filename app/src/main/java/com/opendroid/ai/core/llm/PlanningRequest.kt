@@ -39,7 +39,7 @@ internal fun buildPlanningRequest(
 internal class PlanningRequestRewriter(
     private val classifyComplexity: (String) -> QueryComplexity,
     private val registeredActions: () -> List<String>,
-    private val deviceState: () -> String,
+    private val deviceState: (String) -> String,
     private val currentDateTime: () -> String = {
         java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
     }
@@ -47,7 +47,8 @@ internal class PlanningRequestRewriter(
     fun rewrite(request: LLMRequest): LLMRequest {
         if (request.purpose != RequestPurpose.PLANNING) return request
 
-        val maxSteps = when (classifyComplexity(request.messages.lastOrNull()?.text ?: "")) {
+        val query = request.messages.lastOrNull()?.text ?: ""
+        val maxSteps = when (classifyComplexity(query)) {
             QueryComplexity.SIMPLE -> 1
             QueryComplexity.MEDIUM -> 3
             QueryComplexity.COMPLEX -> 10
@@ -58,7 +59,7 @@ internal class PlanningRequestRewriter(
                 registeredActions = registeredActions(),
                 memoryContext = request.memoryContext,
                 currentDateTime = currentDateTime(),
-                deviceState = deviceState(),
+                deviceState = deviceState(query),
                 maxSteps = maxSteps
             )
         )
