@@ -31,10 +31,14 @@ class WakeWordDetector(private val context: Context) {
 
         cleanupRecognizer()
 
+        val onDeviceAvailable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        } else {
+            false
+        }
         val kind = wakeWordRecognizerKind(
             sdkInt = Build.VERSION.SDK_INT,
-            onDeviceAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(context),
+            onDeviceAvailable = onDeviceAvailable,
             recognitionAvailable = SpeechRecognizer.isRecognitionAvailable(context)
         )
         if (kind == WakeWordRecognizerKind.UNAVAILABLE) {
@@ -43,8 +47,13 @@ class WakeWordDetector(private val context: Context) {
 
         try {
             speechRecognizer = when (kind) {
-                WakeWordRecognizerKind.ON_DEVICE ->
-                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                WakeWordRecognizerKind.ON_DEVICE -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                    } else {
+                        null
+                    }
+                }
                 WakeWordRecognizerKind.OFFLINE_PREFERRED ->
                     SpeechRecognizer.createSpeechRecognizer(context)
                 WakeWordRecognizerKind.UNAVAILABLE -> null
