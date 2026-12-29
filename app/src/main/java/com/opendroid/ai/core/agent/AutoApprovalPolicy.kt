@@ -27,7 +27,7 @@ object AutoApprovalPolicy {
             .flatMap {
                 step -> listOfNotNull(step.action.takeIf { it.isNotBlank() }, step.fallback.takeIf { it.isNotBlank() })
             }
-            .none { ActionSchema.isNeverAutoApprove(it) || it !in granted } &&
+            .none { blocksAutoApproval(it, granted) } &&
             !(IntentClassifier.hasConditionalMarker(userText) && actsBeforeChecking(plan.steps))
     }
 
@@ -50,9 +50,18 @@ object AutoApprovalPolicy {
             listOfNotNull(step.action.takeIf { it.isNotBlank() }, step.fallback.takeIf { it.isNotBlank() })
         }
             .distinct()
-            .filter { it !in granted || ActionSchema.isNeverAutoApprove(it) }
+            .filter { blocksAutoApproval(it, granted) }
 
     /** Only known, non-neverAutoApprove actions may ever be granted. */
     fun isGrantable(actionName: String): Boolean =
         ActionSchema.ALL_ACTIONS.any { it.name == actionName } && !ActionSchema.isNeverAutoApprove(actionName)
+
+    /**
+     * Unexpanded [MacroPlanExpander.RUN_MACRO] hides the stored steps, so AUTO
+     * cannot treat a grant of the wrapper as approval of those steps.
+     */
+    internal fun blocksAutoApproval(action: String, granted: Set<String>): Boolean =
+        action.equals(MacroPlanExpander.RUN_MACRO, ignoreCase = true) ||
+            ActionSchema.isNeverAutoApprove(action) ||
+            action !in granted
 }

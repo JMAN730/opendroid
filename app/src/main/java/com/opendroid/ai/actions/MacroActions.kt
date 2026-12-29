@@ -5,6 +5,7 @@ import android.util.Log
 import com.opendroid.ai.actions.base.Action
 import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.agent.ActionSequenceExecutor
+import com.opendroid.ai.core.agent.ApprovedMacroActions
 import com.opendroid.ai.data.db.dao.MacroDao
 import com.opendroid.ai.data.db.entities.MacroEntity
 import com.opendroid.ai.data.models.PlanStep
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.Json
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.coroutineContext
 
 @Singleton
 class MacroActions @Inject constructor(
@@ -51,7 +53,8 @@ class MacroActions @Inject constructor(
                     Log.e("RunMacro", "Invalid steps for '$macroName': ${e.localizedMessage}")
                     return ActionResult(false, null, "Macro '$macroName' has invalid step data.")
                 }
-                actionSequenceExecutor.execute(steps, context)
+                val approved = coroutineContext[ApprovedMacroActions]?.actions
+                actionSequenceExecutor.execute(steps, context, approved)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e("RunMacro", "Macro failed: ${e.localizedMessage}")

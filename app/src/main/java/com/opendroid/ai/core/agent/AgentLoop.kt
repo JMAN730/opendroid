@@ -382,7 +382,8 @@ class AgentLoop @Inject constructor(
     private val memoryManager: MemoryManager,
     private val conversationRepository: ConversationRepository,
     private val settingsRepository: com.opendroid.ai.data.repository.SettingsRepository,
-    private val reEvalEngine: dagger.Lazy<ReEvaluationEngine>
+    private val reEvalEngine: dagger.Lazy<ReEvaluationEngine>,
+    private val macroPlanExpander: MacroPlanExpander
 ) : ChatAgent {
     // SupervisorJob so one failed task can't cancel the scope for every later one, and
     // a handler so anything that still escapes a launch is logged rather than fatal.
@@ -846,7 +847,10 @@ class AgentLoop @Inject constructor(
             // Build a single-step plan from the alias
             val plan = buildSingleStepPlan(originalQuery, alias.action, alias.baseParams)
 
-            val validated = planManager.startNewPlan(plan, context, PlanStatus.PROPOSED)
+            val validated = planReadyForApproval(
+                planManager.startNewPlan(plan, context, PlanStatus.PROPOSED),
+                context
+            )
             val approval = settingsRepository.llmConfig.first().approvalSettings()
             if (AutoApprovalPolicy.shouldAutoApprove(approval.mode, approval.grantedActions, validated, originalQuery)) {
                 executePlanLoop(validated, context, sessionId, autoApproved = true)
@@ -1112,7 +1116,10 @@ class AgentLoop @Inject constructor(
 
             // The validated copy is what runs, so it is what gets approved and shown:
             // validation can add steps the model's own goal and count don't mention.
-            val validated = planManager.startNewPlan(plan, context, PlanStatus.PROPOSED)
+            val validated = planReadyForApproval(
+                planManager.startNewPlan(plan, context, PlanStatus.PROPOSED),
+                context
+            )
             // Re-read after LLM work: user may have flipped mode or revoked grants
             // while planning was in flight; stale pre-LLM config must not auto-run.
             val liveConfig = settingsRepository.llmConfig.first()
@@ -1378,6 +1385,30 @@ class AgentLoop @Inject constructor(
         _agentState.value = AgentState.PlanProposed(plan)
     }
 
+    /**
+     * Expands RUN_MACRO steps into the stored actions and writes that plan back
+     * before the approval gate. The card, AUTO policy, and later execution then
+     * all see the same steps. A rewrite that cannot be stored leaves the
+     * unexpanded plan in place so AUTO fails closed on RUN_MACRO.
+     */
+    private suspend fun planReadyForApproval(plan: Plan, context: Context): Plan {
+        val expanded = macroPlanExpander.expand(plan)
+        if (expanded.steps.map { Triple(it.stepId, it.action, it.params) } ==
+            plan.steps.map { Triple(it.stepId, it.action, it.params) }
+        ) {
+            return plan
+        }
+        return planManager.rewriteSteps(plan.planId, plan.status, context) { expanded.steps }?.after ?: plan
+    }
+
+    private fun approvedActionsOf(plan: Plan): Set<String> =
+        plan.steps.flatMap { step ->
+            listOfNotNull(
+                step.action.takeIf { it.isNotBlank() },
+                step.fallback.takeIf { it.isNotBlank() }
+            )
+        }.toSet()
+
     private suspend fun executePlanLoop(plan: Plan, context: Context, sessionId: String, autoApproved: Boolean = false) {
         planManager.updatePlanStatus(PlanStatus.RUNNING)
         var currentPlanState = planManager.currentPlan.value ?: return
@@ -1428,7 +1459,9 @@ class AgentLoop @Inject constructor(
 
             // Execute the action dispatcher
             var actionResult = try {
-                var result = actionSequenceExecutor.dispatch(stepToExecute.action, resolvedParams, context)
+                var result = withContext(ApprovedMacroActions(approvedActionsOf(currentPlanState))) {
+                    actionSequenceExecutor.dispatch(stepToExecute.action, resolvedParams, context)
+                }
 
                 resolveNeedsInput(result, stepToExecute.action, resolvedParams, context, sessionId)
             } catch (e: CancellationException) {
@@ -1586,7 +1619,9 @@ class AgentLoop @Inject constructor(
                     // a SEND_SMS or MAKE_CALL the user just stopped.
                     currentCoroutineContext().ensureActive()
                     val fallbackResult = try {
-                        actionSequenceExecutor.dispatch(stepToExecute.fallback, resolvedParams, context)
+                        withContext(ApprovedMacroActions(approvedActionsOf(currentPlanState))) {
+                            actionSequenceExecutor.dispatch(stepToExecute.fallback, resolvedParams, context)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1745,16 +1780,17 @@ class AgentLoop @Inject constructor(
             speakAndSaveSummary(rewrite.after, false, sessionId)
             return true
         }
+        val gated = planReadyForApproval(rewrite.after, context)
         // Re-read after LLM work: the user may have flipped mode or revoked grants.
         val approval = settingsRepository.llmConfig.first().approvalSettings()
         if (PlanModification.requiresApproval(
                 approval.mode,
                 approval.grantedActions,
                 rewrite.before.steps,
-                rewrite.after,
+                gated,
                 autoApproved
             )) {
-            proposePlan(rewrite.after, sessionId)
+            proposePlan(gated, sessionId)
             return true
         }
         planManager.updatePlanStatus(PlanStatus.RUNNING)
