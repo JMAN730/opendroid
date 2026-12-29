@@ -61,6 +61,12 @@ class AutoModeConfigTest {
     }
 
     @Test
+    fun `YOLO prompt legend matches the all-in policy`() {
+        assertTrue(AutoMode.PROMPT_LEGEND.contains("YOLO = plans run automatically, including actions flagged neverAutoApprove"))
+        assertFalse(AutoMode.PROMPT_LEGEND.contains("destructive actions, which still need confirmation"))
+    }
+
+    @Test
     fun `old persisted JSON without new fields still decodes`() {
         val config = json.decodeFromString<LLMConfig>("""{"activeProvider":"Google Gemini","autoConfirmPlans":true}""")
         assertEquals(AutoMode.YOLO, config.resolvedAutoMode())

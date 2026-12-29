@@ -972,7 +972,7 @@ class AgentLoop @Inject constructor(
                 
                 Never dump raw error messages or technical details. If something goes wrong, say it simply and suggest what to do next.
 
-                Plan auto-approval mode is currently: $autoModeLabel (OFF = every plan needs manual approval, AUTO = allowlisted plans run automatically, YOLO = plans run automatically except destructive actions, which still need confirmation). You cannot change this mode; the user changes it in Settings or via the chat mode chip.
+                Plan auto-approval mode is currently: $autoModeLabel (${AutoMode.PROMPT_LEGEND}). You cannot change this mode; the user changes it in Settings or via the chat mode chip.
                 
                 Context about user and device state:
                 $relevantContext

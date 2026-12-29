@@ -5,13 +5,17 @@ import kotlinx.serialization.Serializable
 /**
  * Plan auto-approval mode. AUTO approves a plan only when every step's action
  * is in the granted allowlist and none is flagged neverAutoApprove; YOLO
- * still requires confirmation for actions flagged neverAutoApprove.
+ * runs every plan without asking, including actions flagged neverAutoApprove.
  */
 @Serializable
 enum class AutoMode {
     OFF, AUTO, YOLO;
 
     companion object {
+        internal const val PROMPT_LEGEND =
+            "OFF = every plan needs manual approval, AUTO = allowlisted plans run automatically, " +
+                "YOLO = plans run automatically, including actions flagged neverAutoApprove"
+
         /**
          * Allowlist seeded on first run: read-only or reversible on-device
          * actions with no external side effects. Connectivity toggles are
