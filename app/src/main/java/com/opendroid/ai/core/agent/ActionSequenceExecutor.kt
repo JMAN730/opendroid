@@ -3,6 +3,7 @@ package com.opendroid.ai.core.agent
 import android.content.Context
 import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.crash.CrashLogRedactor
+import com.opendroid.ai.core.memory.MacroRecording
 import com.opendroid.ai.data.models.PlanStep
 import com.opendroid.ai.data.models.StepStatus
 import kotlinx.coroutines.CancellationException
@@ -150,6 +151,12 @@ class ActionSequenceExecutor(
                 val actionName = refused.ifBlank { "unknown action" }
                 return ActionResult.Failure(
                     "Macro stopped at step ${index + 1} ($actionName): this action requires approval."
+                )
+            }
+            if (MacroRecording.hasRedactedParam(step)) {
+                val actionName = step.action.ifBlank { "unknown action" }
+                return ActionResult.Failure(
+                    "Macro stopped at step ${index + 1} ($actionName): a parameter is still redacted."
                 )
             }
             val execution = executeStep(step, completedResults, context)

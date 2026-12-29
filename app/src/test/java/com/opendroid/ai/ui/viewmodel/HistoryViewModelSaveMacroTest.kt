@@ -82,6 +82,18 @@ class HistoryViewModelSaveMacroTest {
     }
 
     @Test
+    fun `saving a task with a redacted parameter is refused`() {
+        runBlocking {
+            log(1, "s1", "WRITE_FILE", "{\"filePath\":\"c.yaml\",\"content\":\"[REDACTED]\"}", DAY_1)
+        }
+
+        val error = save(logId = 1)
+
+        assertEquals("Can't save this as a macro: step 1 (WRITE_FILE) has a redacted value.", error)
+        assertTrue(runBlocking { database.macroDao().getAllMacros() }.isEmpty())
+    }
+
+    @Test
     fun `a failed step in another run does not block saving this one`() {
         runBlocking {
             log(1, "s1", "TOGGLE_WIFI", "{}", DAY_1)

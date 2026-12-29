@@ -228,6 +228,50 @@ class ActionSequenceExecutorTest {
     }
 
     @Test
+    fun `a redacted parameter fails the macro without dispatching`() = runBlocking {
+        val executor = executor { _, _, _ -> error("must not dispatch") }
+
+        val result = executor.execute(
+            steps = listOf(
+                step(
+                    "write",
+                    order = 1,
+                    action = "WRITE_FILE",
+                    params = mapOf("filePath" to "c.yaml", "content" to "[REDACTED]")
+                )
+            ),
+            context = context
+        )
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("redacted"))
+    }
+
+    @Test
+    fun `content that only mentions the word redacted still runs`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val executor = executor { action, _, _ ->
+            calls += action
+            ActionResult.Success()
+        }
+
+        val result = executor.execute(
+            steps = listOf(
+                step(
+                    "write",
+                    order = 1,
+                    action = "WRITE_FILE",
+                    params = mapOf("content" to "the word [REDACTED] appears in this note")
+                )
+            ),
+            context = context
+        )
+
+        assertTrue(result.success)
+        assertEquals(listOf("WRITE_FILE"), calls)
+    }
+
+    @Test
     fun `composer left open for the user never falls back to another messaging app`() = runBlocking {
         listOf("SEND_WHATSAPP" to "SEND_SMS", "SEND_SMS" to "SEND_WHATSAPP").forEach { (primary, fallback) ->
             val calls = mutableListOf<String>()
