@@ -204,6 +204,24 @@ class ActionSequenceExecutorTest {
     }
 
     @Test
+    fun `execute refuses a neverAutoApprove step unless that action was approved`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val executor = executor { action, _, _ ->
+            calls += action
+            ActionResult.Success()
+        }
+        val steps = listOf(step("del", order = 1, action = "DELETE_FILE"))
+
+        val refused = executor.execute(steps, context)
+        assertFalse(refused.success)
+        assertTrue(calls.isEmpty())
+
+        val approved = executor.execute(steps, context, approvedActions = setOf("DELETE_FILE"))
+        assertTrue(approved.success)
+        assertEquals(listOf("DELETE_FILE"), calls)
+    }
+
+    @Test
     fun `a completed step's result is the action's own data, with a placeholder when it has none`() {
         assertEquals("screen text", completedStepResult(ActionResult.Success(mapOf("message" to "screen text"))))
         assertEquals("Completed successfully.", completedStepResult(ActionResult.Success()))
