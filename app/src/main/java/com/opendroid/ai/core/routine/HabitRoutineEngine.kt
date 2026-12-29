@@ -476,6 +476,9 @@ class HabitRoutineEngine @Inject constructor(
     suspend fun executeRoutine(routineId: String, context: Context): ActionResult {
         val entity = habitDao.getRoutineById(routineId)
             ?: return ActionResult.Failure("Routine with ID '$routineId' not found.")
+        if (entity.status != RoutineStatus.APPROVED.name && entity.status != RoutineStatus.ACTIVE.name) {
+            return ActionResult.Failure("Routine '${entity.name}' is ${entity.status.lowercase()} and will not run.")
+        }
 
         val steps = try {
             json.decodeFromString<List<PlanStep>>(entity.suggestedStepsJson)

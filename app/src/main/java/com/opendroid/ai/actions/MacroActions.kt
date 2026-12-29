@@ -6,10 +6,12 @@ import com.opendroid.ai.actions.base.Action
 import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.agent.ActionSequenceExecutor
 import com.opendroid.ai.core.agent.ApprovedMacroActions
+import com.opendroid.ai.core.agent.MacroCallChain
 import com.opendroid.ai.data.db.dao.MacroDao
 import com.opendroid.ai.data.db.entities.MacroEntity
 import com.opendroid.ai.data.models.PlanStep
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -44,6 +46,13 @@ class MacroActions @Inject constructor(
             return try {
                 val macro = macroDao.getMacroByName(macroName)
                     ?: return ActionResult(false, null, "Macro with name '$macroName' not found.")
+                if (!macro.isEnabled) {
+                    return ActionResult(false, null, "Macro '$macroName' is turned off. Turn it on in Macros to run it.")
+                }
+                val chain = coroutineContext[MacroCallChain] ?: MacroCallChain(emptyList())
+                if (macroName in chain.names || chain.names.size >= MacroCallChain.MAX_DEPTH) {
+                    return ActionResult(false, null, "Macro '$macroName' calls itself; not running it.")
+                }
                 if (macro.stepsJson.isBlank()) {
                     return ActionResult(false, null, "Macro '$macroName' has no step data.")
                 }
@@ -54,7 +63,9 @@ class MacroActions @Inject constructor(
                     return ActionResult(false, null, "Macro '$macroName' has invalid step data.")
                 }
                 val approved = coroutineContext[ApprovedMacroActions]?.actions
-                actionSequenceExecutor.execute(steps, context, approved)
+                withContext(chain.plus(macroName)) {
+                    actionSequenceExecutor.execute(steps, context, approved)
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e("RunMacro", "Macro failed: ${e.localizedMessage}")
@@ -65,20 +76,39 @@ class MacroActions @Inject constructor(
 
     private class CreateMacroAction(private val macroDao: MacroDao) : Action {
         override val name: String = "CREATE_MACRO"
+        private val json = Json { ignoreUnknownKeys = true }
+
         override suspend fun execute(params: Map<String, String>, context: Context): ActionResult {
             val name = params["name"] ?: return ActionResult(false, null, "name parameter missing")
             val steps = params["steps"] ?: return ActionResult(false, null, "steps parameter missing")
+            val parsed = try {
+                json.decodeFromString<List<PlanStep>>(steps)
+            } catch (e: SerializationException) {
+                return ActionResult(false, null, "Macro '$name' needs a non-empty list of steps.")
+            }
+            if (parsed.isEmpty()) {
+                return ActionResult(false, null, "Macro '$name' needs a non-empty list of steps.")
+            }
             return try {
+                val existing = macroDao.getMacroByName(name)
+                if (existing?.isSystem == true) {
+                    return ActionResult(false, null, "System macro '$name' cannot be replaced.")
+                }
                 val entity = MacroEntity(
-                    id = UUID.randomUUID().toString(),
+                    id = existing?.id ?: UUID.randomUUID().toString(),
                     name = name,
-                    trigger = "manual",
+                    trigger = existing?.trigger ?: "manual",
                     stepsJson = steps,
-                    isSystem = false,
-                    isEnabled = true
+                    isSystem = existing?.isSystem ?: false,
+                    isEnabled = existing?.isEnabled ?: true
                 )
                 macroDao.insertMacro(entity)
-                ActionResult(true, "Macro '$name' is ready to go!", null)
+                val message = if (existing != null) {
+                    "Macro '$name' was replaced."
+                } else {
+                    "Macro '$name' is ready to go!"
+                }
+                ActionResult(true, message, null)
             } catch (e: Exception) {
                 Log.e("CreateMacro", "Create failed: ${e.localizedMessage}")
                 ActionResult(false, null, "Couldn't create that macro.")

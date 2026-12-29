@@ -73,6 +73,7 @@ class MacroPlanExpander @Inject constructor(
         } catch (_: Exception) {
             return null
         } ?: return null
+        if (!macro.isEnabled) return null
         if (macro.stepsJson.isBlank()) return null
         return try {
             json.decodeFromString<List<PlanStep>>(macro.stepsJson)

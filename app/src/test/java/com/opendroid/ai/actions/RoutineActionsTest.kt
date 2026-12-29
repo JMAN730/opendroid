@@ -108,6 +108,45 @@ class RoutineActionsTest {
     }
 
     @Test
+    fun `RUN_ROUTINE refuses a paused routine and a substring name match`() = runBlocking {
+        val routine = HabitRoutineEntity(
+            id = "routine_morning",
+            name = "Morning Routine",
+            description = "Morning tasks",
+            triggerLabel = "Every weekday at 9:00 AM",
+            triggerCron = "0 9 * * 1-5",
+            detectedActionsJson = "[]",
+            suggestedStepsJson = "[{\"stepId\":\"s1\",\"order\":1,\"description\":\"Calendar\",\"action\":\"LIST_CALENDAR_TODAY\"}]",
+            repetitionCount = 3,
+            confidence = 0.9f,
+            status = "PAUSED",
+            suggestionMessage = "Automate?",
+            createdAt = System.currentTimeMillis(),
+            lastDetectedAt = System.currentTimeMillis()
+        )
+        habitDao.insertRoutine(routine)
+
+        val runAction = routineActions.getActions().first { it.name == "RUN_ROUTINE" }
+        val paused = runAction.execute(mapOf("routineName" to "Morning Routine"), context)
+        val substring = runAction.execute(mapOf("routineName" to "Morning"), context)
+
+        assertFalse(paused.success)
+        assertTrue(paused.error!!.contains("paused"))
+        assertFalse(substring.success)
+        assertTrue(executedActions.isEmpty())
+    }
+
+    @Test
+    fun `PAUSE_ROUTINE does not map to RUN_ROUTINE`() {
+        val mapper = ActionAutoMapper()
+        val registered = setOf("RUN_ROUTINE", "GET_MORNING_BRIEFING", "DETECT_ROUTINES", "APPROVE_ROUTINE")
+
+        val result = mapper.mapAction("PAUSE_ROUTINE", emptyMap(), registered)
+
+        assertTrue(result.mappedAction != "RUN_ROUTINE")
+    }
+
+    @Test
     fun `GET_MORNING_BRIEFING returns structured briefing text`() = runBlocking {
         val briefingAction = routineActions.getActions().first { it.name == "GET_MORNING_BRIEFING" }
         val result = briefingAction.execute(mapOf("section" to "full"), context)

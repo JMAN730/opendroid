@@ -40,7 +40,6 @@ class RoutineActions @Inject constructor(
             } else if (!routineName.isNullOrBlank()) {
                 val all = habitDao.getAllRoutines()
                 val match = all.firstOrNull { it.name.equals(routineName, ignoreCase = true) }
-                    ?: all.firstOrNull { it.name.contains(routineName, ignoreCase = true) }
                 match?.id ?: return ActionResult.Failure("Routine '$routineName' not found.")
             } else {
                 return ActionResult.Failure("routineId or routineName parameter missing")

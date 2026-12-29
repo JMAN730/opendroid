@@ -169,6 +169,97 @@ class MacroActionsTest {
     }
 
     @Test
+    fun `run macro refuses a macro that is turned off`() = runBlocking {
+        val dao = InMemoryMacroDao(
+            MacroEntity("macro-1", "morning", "manual", "[{\"stepId\":\"one\",\"order\":1,\"description\":\"First\",\"action\":\"FIRST\"}]", false, false)
+        )
+        val actions = MacroActions(
+            dao,
+            ActionSequenceExecutor({ _, _, _ -> error("must not dispatch") }, { true })
+        ).getActions().first { it.name == "RUN_MACRO" }
+
+        val result = actions.execute(mapOf("macroName" to "morning"), context)
+
+        assertFalse(result.success)
+        assertEquals("Macro 'morning' is turned off. Turn it on in Macros to run it.", result.error)
+    }
+
+    @Test
+    fun `run macro refuses a macro that calls itself`() = runBlocking {
+        val dao = InMemoryMacroDao(
+            MacroEntity(
+                id = "macro-1",
+                name = "loop",
+                trigger = "manual",
+                stepsJson = "[{\"stepId\":\"one\",\"order\":1,\"description\":\"Again\",\"action\":\"RUN_MACRO\",\"params\":{\"macroName\":\"loop\"}}]",
+                isSystem = false,
+                isEnabled = true
+            )
+        )
+        lateinit var run: com.opendroid.ai.actions.base.Action
+        val calls = mutableListOf<String>()
+        val actions = MacroActions(
+            dao,
+            ActionSequenceExecutor(
+                executeAction = { action, params, ctx ->
+                    calls += action
+                    if (action == "RUN_MACRO") run.execute(params, ctx)
+                    else com.opendroid.ai.actions.base.ActionResult.Success()
+                },
+                hasAction = { true }
+            )
+        )
+        run = actions.getActions().first { it.name == "RUN_MACRO" }
+
+        val result = run.execute(mapOf("macroName" to "loop"), context)
+
+        assertFalse(result.success)
+        assertTrue(result.error!!.contains("calls itself"))
+        assertEquals(listOf("RUN_MACRO"), calls)
+    }
+
+    @Test
+    fun `create macro replaces an existing name in place`() = runBlocking {
+        val dao = InMemoryMacroDao(
+            MacroEntity("macro-1", "bedtime", "manual", "[{\"stepId\":\"old\",\"order\":1,\"description\":\"Old\",\"action\":\"OLD\"}]", false, true)
+        )
+        val action = MacroActions(
+            dao,
+            ActionSequenceExecutor({ _, _, _ -> error("must not dispatch") }, { true })
+        ).getActions().first { it.name == "CREATE_MACRO" }
+
+        val result = action.execute(
+            mapOf(
+                "name" to "bedtime",
+                "steps" to "[{\"stepId\":\"new\",\"order\":1,\"description\":\"New\",\"action\":\"NEW\"}]"
+            ),
+            context
+        )
+
+        assertTrue(result.success)
+        assertEquals("Macro 'bedtime' was replaced.", result.data)
+        val stored = dao.getMacroByName("bedtime")
+        assertEquals("macro-1", stored!!.id)
+        assertTrue(stored.stepsJson.contains("NEW"))
+        assertEquals(1, dao.getAllMacros().size)
+    }
+
+    @Test
+    fun `create macro rejects empty or invalid steps`() = runBlocking {
+        val action = MacroActions(
+            InMemoryMacroDao(),
+            ActionSequenceExecutor({ _, _, _ -> error("must not dispatch") }, { true })
+        ).getActions().first { it.name == "CREATE_MACRO" }
+
+        val empty = action.execute(mapOf("name" to "bedtime", "steps" to "[]"), context)
+        val invalid = action.execute(mapOf("name" to "bedtime", "steps" to "not-json"), context)
+
+        assertFalse(empty.success)
+        assertFalse(invalid.success)
+        assertTrue(empty.error!!.contains("non-empty list of steps"))
+    }
+
+    @Test
     fun `macro management actions are registered with the expected schemas`() {
         val delete = ActionSchema.getAction("DELETE_MACRO")
         val list = ActionSchema.getAction("LIST_MACROS")

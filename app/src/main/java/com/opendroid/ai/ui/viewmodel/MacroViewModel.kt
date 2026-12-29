@@ -50,14 +50,15 @@ class MacroViewModel @Inject constructor(
     fun saveMacro(macro: Macro) {
         viewModelScope.launch {
             val stepsJson = json.encodeToString(macro.steps)
+            val existing = macroDao.getMacroByName(macro.name)
             macroDao.insertMacro(
                 MacroEntity(
-                    id = macro.id,
+                    id = existing?.id ?: macro.id,
                     name = macro.name,
                     trigger = macro.trigger,
                     stepsJson = stepsJson,
-                    isSystem = macro.isSystem,
-                    isEnabled = macro.isEnabled
+                    isSystem = existing?.isSystem ?: macro.isSystem,
+                    isEnabled = existing?.isEnabled ?: macro.isEnabled
                 )
             )
         }
