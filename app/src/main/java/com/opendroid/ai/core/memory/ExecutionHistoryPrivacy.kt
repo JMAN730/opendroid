@@ -40,4 +40,27 @@ object ExecutionHistoryPrivacy {
                 SENSITIVE_ACTION_DESCRIPTION
             else -> CrashLogRedactor.redact(description)
         }
+
+    fun sanitizeResult(actionName: String, resultData: String?): String? {
+        if (resultData == null) return null
+        val redacted = CrashLogRedactor.redact(resultData)
+        return when {
+            actionName.equals("GET_CLIPBOARD", ignoreCase = true) ->
+                summarizeReaderResult("clipboard", redacted)
+            actionName.equals("GET_SCREEN_TEXT", ignoreCase = true) ->
+                summarizeReaderResult("screen", redacted)
+            actionName.equals("READ_NOTIFICATIONS", ignoreCase = true) ->
+                if (redacted == "No notifications found.") redacted else "Read notifications"
+            else -> redacted
+        }
+    }
+
+    fun sanitizeGoal(goal: String): String = CrashLogRedactor.redact(goal)
+
+    private fun summarizeReaderResult(source: String, text: String): String =
+        if (text == "Clipboard is empty." || text == "No text visible on screen") {
+            text
+        } else {
+            "Read ${text.length} characters from the $source"
+        }
 }

@@ -9,6 +9,7 @@ import com.opendroid.ai.core.llm.error.LLMErrorMapper
 import com.opendroid.ai.core.llm.error.LLMError
 import com.opendroid.ai.core.llm.error.LLMException
 import com.opendroid.ai.core.llm.prompts.ReEvalPrompts
+import com.opendroid.ai.core.memory.ExecutionHistoryPrivacy
 import com.opendroid.ai.data.db.dao.UnknownActionDao
 import com.opendroid.ai.data.db.entities.UnknownActionEntity
 import com.opendroid.ai.data.models.Plan
@@ -153,7 +154,7 @@ class ReEvaluationEngine @Inject constructor(
                 unknownActionDao.get().insertUnknownAction(
                     UnknownActionEntity(
                         attemptedAction = failedStep.action,
-                        goal = originalGoal,
+                        goal = ExecutionHistoryPrivacy.sanitizeGoal(originalGoal),
                         fixStatus = "REPLANNED"
                     )
                 )
@@ -167,7 +168,7 @@ class ReEvaluationEngine @Inject constructor(
                 unknownActionDao.get().insertUnknownAction(
                     UnknownActionEntity(
                         attemptedAction = failedStep.action,
-                        goal = originalGoal,
+                        goal = ExecutionHistoryPrivacy.sanitizeGoal(originalGoal),
                         fixStatus = "FAILED"
                     )
                 )
@@ -178,7 +179,7 @@ class ReEvaluationEngine @Inject constructor(
                 unknownActionDao.get().insertUnknownAction(
                     UnknownActionEntity(
                         attemptedAction = failedStep.action,
-                        goal = originalGoal,
+                        goal = ExecutionHistoryPrivacy.sanitizeGoal(originalGoal),
                         fixStatus = "FAILED"
                     )
                 )
@@ -195,7 +196,7 @@ class ReEvaluationEngine @Inject constructor(
             unknownActionDao.get().insertUnknownAction(
                 UnknownActionEntity(
                     attemptedAction = attemptedAction,
-                    goal = goal,
+                    goal = ExecutionHistoryPrivacy.sanitizeGoal(goal),
                     fixStatus = "LOGGED"
                 )
             )

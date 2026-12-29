@@ -2,6 +2,7 @@ package com.opendroid.ai.core.agent
 
 import android.content.Context
 import com.opendroid.ai.actions.ActionDispatcher
+import com.opendroid.ai.core.memory.ExecutionHistoryPrivacy
 import com.opendroid.ai.data.db.dao.UnknownActionDao
 import com.opendroid.ai.data.db.entities.UnknownActionEntity
 import com.opendroid.ai.data.models.Plan
@@ -225,7 +226,11 @@ class PlanValidator internal constructor(
     private suspend fun logUnknownAction(attemptedAction: String, goal: String, fixStatus: String) {
         try {
             unknownActionDao.get().insertUnknownAction(
-                UnknownActionEntity(attemptedAction = attemptedAction, goal = goal, fixStatus = fixStatus)
+                UnknownActionEntity(
+                    attemptedAction = attemptedAction,
+                    goal = ExecutionHistoryPrivacy.sanitizeGoal(goal),
+                    fixStatus = fixStatus
+                )
             )
         } catch (e: Exception) { }
     }

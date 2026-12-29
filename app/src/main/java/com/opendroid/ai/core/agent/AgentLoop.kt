@@ -1553,7 +1553,7 @@ class AgentLoop @Inject constructor(
                     actionType = stepToExecute.action,
                     params = ExecutionHistoryPrivacy.sanitizeParams(canonicalActionName, resolvedParams),
                     success = actionResult.success,
-                    resultData = actionResult.data?.let(com.opendroid.ai.core.crash.CrashLogRedactor::redact),
+                    resultData = ExecutionHistoryPrivacy.sanitizeResult(canonicalActionName, actionResult.data),
                     errorMessage = actionResult.error?.let(com.opendroid.ai.core.crash.CrashLogRedactor::redact)
                 )
             } catch (e: CancellationException) {
