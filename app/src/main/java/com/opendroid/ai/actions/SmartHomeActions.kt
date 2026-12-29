@@ -39,10 +39,17 @@ class SmartHomeActions @Inject constructor() {
                 if (homeIntent != null) {
                     homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     context.startActivity(homeIntent)
-                    ActionResult(true, "Got it — telling Google Home to $action the $device!", null)
+                    ActionResult.UserActionRequired(
+                        "I can't control smart home devices directly. I opened Google Home. " +
+                            "Please control the $device there and check that it changed."
+                    )
                 } else {
                     context.startActivity(intent)
-                    ActionResult(true, "Google Home isn't installed, so I searched for it instead.", null, true)
+                    ActionResult.UserActionRequired(
+                        "I can't control smart home devices directly. " +
+                            "I opened a search for '${"turn $action $device $value".trim()}'. " +
+                            "Please control the $device in its own app and check that it changed."
+                    )
                 }
             } catch (e: Exception) {
                 Log.e("SmartHome", "Action failed: ${e.localizedMessage}")
@@ -89,7 +96,10 @@ class SmartHomeActions @Inject constructor() {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-                ActionResult(true, "Setting thermostat to $temp!", null)
+                ActionResult.UserActionRequired(
+                    "I can't control thermostats directly. I opened a search for '$command'. " +
+                        "Please set it to $temp in your thermostat's app and check the temperature."
+                )
             } catch (e: Exception) {
                 Log.e("SetThermostat", "Thermostat failed: ${e.localizedMessage}")
                 ActionResult(false, null, "Couldn't set the thermostat right now.")
@@ -108,7 +118,10 @@ class SmartHomeActions @Inject constructor() {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-                ActionResult(true, "Locking the $location!", null)
+                ActionResult.UserActionRequired(
+                    "I can't control smart locks directly. I opened a search for '$command'. " +
+                        "Please lock it in your lock's app and check it's locked."
+                )
             } catch (e: Exception) {
                 Log.e("LockDoor", "Lock failed: ${e.localizedMessage}")
                 ActionResult(false, null, "Couldn't lock the door right now.")
