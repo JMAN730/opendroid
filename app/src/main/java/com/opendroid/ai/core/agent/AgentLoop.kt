@@ -466,10 +466,13 @@ class AgentLoop @Inject constructor(
     private data class PendingUserInput(
         val sessionId: String,
         val requestId: String,
-        val deferred: CompletableDeferred<UserReply>
+        val deferred: CompletableDeferred<UserReply>,
+        val raisedAtMs: Long
     )
 
     @Volatile private var pendingUserInput: PendingUserInput? = null
+
+    internal var clockMs: () -> Long = { System.currentTimeMillis() }
 
     // Session id of whichever task is currently parked inside awaitUserResponse(), or null
     // when nothing is waiting. Session-affiliated (not a bare boolean) so processQuery can
@@ -493,7 +496,12 @@ class AgentLoop @Inject constructor(
 
     /** Like [awaitUserResponse], but also returns the contact tapped on a picker card, if any. */
     private suspend fun awaitUserReply(sessionId: String): UserReply {
-        val request = PendingUserInput(sessionId, UUID.randomUUID().toString(), CompletableDeferred())
+        val request = PendingUserInput(
+            sessionId,
+            UUID.randomUUID().toString(),
+            CompletableDeferred(),
+            clockMs()
+        )
         waitingSessionId = sessionId
         pendingUserInput = request
         try {
@@ -509,6 +517,27 @@ class AgentLoop @Inject constructor(
                 waitingSessionId = null
             }
         }
+    }
+
+    /**
+     * Posts [question] into the active chat, speaks it, and waits for the answer.
+     * ASK_USER and CONFIRM_ACTION used to speak and toast only, so a later voice
+     * command could fill a prompt the chat never showed.
+     */
+    suspend fun postAndAwaitUserResponse(question: String): String {
+        val sessionId = _activeTaskSessionId.value
+        if (!sessionId.isNullOrBlank()) {
+            val promptMsg = ChatMessage(
+                id = UUID.randomUUID().toString(),
+                text = question,
+                sender = ChatMessage.Sender.AGENT,
+                modelBadge = "System"
+            )
+            conversationRepository.insertMessage(sessionId, promptMsg)
+            memoryManager.storeMessage(promptMsg, sessionId)
+        }
+        onSpeakCallback?.invoke(question)
+        return awaitUserResponse(sessionId.orEmpty())
     }
 
     fun setAgentState(state: AgentState) {
@@ -553,9 +582,9 @@ class AgentLoop @Inject constructor(
      * Used to decide whether this message answers a pending awaitUserResponse() prompt -
      * see below - and, for a genuinely new query, which session it's stored in. Callers
      * that cannot determine this (e.g. voice input via OpenDroidService, which has no
-     * notion of "which chat" a spoken query belongs to) pass null, which preserves the
-     * pre-multi-session behavior: a null session is always assumed to answer whatever
-     * prompt is currently pending, and otherwise falls back to resolving "current".
+     * notion of "which chat" a spoken query belongs to) pass null. A null session
+     * answers a pending prompt only inside [PendingPromptBinding.SESSIONLESS_WINDOW_MS];
+     * after that the prompt is abandoned and the utterance is a new query.
      */
     override fun processQuery(query: String, context: Context, explicitSessionId: String?) =
         submitQuery(query, context, explicitSessionId, tappedContact = null)
@@ -580,16 +609,26 @@ class AgentLoop @Inject constructor(
         // completing it - never whatever happens to be pending by the time that
         // coroutine actually runs.
         val pendingAtScheduleTime = pendingUserInput
-        val isAnsweringPendingQuestion = waitingSession != null &&
-                (explicitSessionId == null || explicitSessionId == waitingSession)
+        val isAnsweringPendingQuestion = PendingPromptBinding.answersPendingPrompt(
+            waitingSession = waitingSession,
+            explicitSessionId = explicitSessionId,
+            raisedAtMs = pendingAtScheduleTime?.raisedAtMs,
+            nowMs = clockMs()
+        )
+        val expiredSessionlessPrompt = waitingSession != null &&
+            explicitSessionId == null &&
+            !isAnsweringPendingQuestion
 
         if (waitingSession != null && !isAnsweringPendingQuestion) {
-            // A brand-new message arrived in a different session while another task is
-            // still parked on a prompt in `waitingSession`. Nobody there is ever going to
-            // answer that prompt now - kill it and leave a short, honest message in ITS OWN
-            // session saying it stopped waiting, rather than either routing this message
-            // into the wrong chat or leaving that chat hanging silently forever.
-            abandonWaitingTask(waitingSession)
+            // A brand-new message arrived while another task is still parked on a
+            // prompt in `waitingSession`. Nobody there is going to answer that prompt
+            // now - kill it and leave a short, honest message in ITS OWN session.
+            val notice = if (expiredSessionlessPrompt) {
+                "I stopped waiting for that answer because too much time passed."
+            } else {
+                "I stopped waiting for your reply here since you started a new conversation elsewhere."
+            }
+            abandonWaitingTask(waitingSession, notice)
         } else if (!isAnsweringPendingQuestion) {
             currentJob?.cancel()
         }
@@ -1352,10 +1391,14 @@ class AgentLoop @Inject constructor(
      * short, honest message in the abandoned prompt's OWN session so that chat doesn't
      * just sit there silently forever.
      */
-    private fun abandonWaitingTask(staleSessionId: String) {
+    private fun abandonWaitingTask(
+        staleSessionId: String,
+        notice: String = "I stopped waiting for your reply here since you started a new conversation elsewhere."
+    ) {
         val jobToCancel = currentJob
         currentJob = null
         waitingSessionId = null
+        pendingUserInput = null
         _agentState.value = AgentState.Idle
         jobToCancel?.cancel()
         // Same identity-pinning rationale as cancelCurrentTask: capture now,
@@ -1371,7 +1414,7 @@ class AgentLoop @Inject constructor(
 
             val stoppedMsg = ChatMessage(
                 id = UUID.randomUUID().toString(),
-                text = "I stopped waiting for your reply here since you started a new conversation elsewhere.",
+                text = notice,
                 sender = ChatMessage.Sender.AGENT,
                 modelBadge = "System"
             )
