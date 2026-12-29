@@ -521,7 +521,11 @@ class ActionAutoMapper @Inject constructor() {
         SemanticRule(listOf("MORNING", "SUMMARY"), emptyList(), "GET_MORNING_BRIEFING"),
         SemanticRule(listOf("DETECT", "ROUTINE"), emptyList(), "DETECT_ROUTINES"),
         SemanticRule(listOf("APPROVE", "ROUTINE"), emptyList(), "APPROVE_ROUTINE"),
-        SemanticRule(listOf("ROUTINE"), emptyList(), "RUN_ROUTINE"),
+        SemanticRule(
+            listOf("ROUTINE"),
+            listOf("PAUSE", "STOP", "DISABLE", "DISMISS", "DELETE", "OFF"),
+            "RUN_ROUTINE"
+        ),
 
         // Flashlight
         SemanticRule(listOf("FLASHLIGHT"), emptyList(), "TOGGLE_FLASHLIGHT"),

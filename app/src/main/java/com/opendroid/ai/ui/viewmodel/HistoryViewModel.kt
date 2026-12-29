@@ -76,14 +76,15 @@ class HistoryViewModel @Inject constructor(
                     return@launch
                 }
 
+                val existing = macroDao.getMacroByName(trimmedName)
                 macroDao.insertMacro(
                     MacroEntity(
-                        id = UUID.randomUUID().toString(),
+                        id = existing?.id ?: UUID.randomUUID().toString(),
                         name = trimmedName,
-                        trigger = "manual",
+                        trigger = existing?.trigger ?: "manual",
                         stepsJson = stepsJson,
-                        isSystem = false,
-                        isEnabled = true
+                        isSystem = existing?.isSystem ?: false,
+                        isEnabled = existing?.isEnabled ?: true
                     )
                 )
                 onResult(null)
