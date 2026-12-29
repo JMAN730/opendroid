@@ -347,8 +347,13 @@ class InformationActions @Inject constructor() {
         override val name: String = "SUMMARIZE_URL"
         override suspend fun execute(params: Map<String, String>, context: Context): ActionResult {
             val url = params["url"] ?: return ActionResult(false, null, "url is missing")
+            val uri = url.toUri()
+            val scheme = uri.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") {
+                return ActionResult(false, null, "Only http and https URLs can be opened.")
+            }
             return try {
-                val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)

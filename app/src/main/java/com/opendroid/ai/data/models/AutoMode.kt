@@ -22,7 +22,7 @@ enum class AutoMode {
             // INFORMATION
             "WEB_SEARCH", "GET_WEATHER", "GET_NEWS", "CALCULATE", "TRANSLATE",
             "DEFINE_WORD", "CONVERT_UNITS", "CURRENCY_CONVERT", "CHECK_STOCK",
-            "SUMMARIZE_URL", "FACT_CHECK",
+            "FACT_CHECK",
             // Reversible SYSTEM
             "TOGGLE_FLASHLIGHT", "TOGGLE_DND", "SET_BRIGHTNESS", "SET_VOLUME",
             "SET_RINGER_MODE", "GET_SYSTEM_INFO"

