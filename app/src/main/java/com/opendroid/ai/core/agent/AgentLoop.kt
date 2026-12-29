@@ -75,6 +75,29 @@ internal fun paramKeyForNeedsInput(needsInput: ActionResult.NeedsInput, actionNa
 }
 
 /** Whether a failed step's error is actionable guidance to show the user rather than a technical detail. */
+private val SCREEN_REQUEST = Regex(
+    listOf(
+        """what(?:'s|s| is) on (?:my |the )?screen""",
+        """look at (?:my |the )?screen""",
+        """read (?:this |my |the )?screen""",
+        """(?:take|capture) (?:a )?screenshot""",
+        """screenshot""",
+        """what do you see on (?:my |the )?screen""",
+        """remember (?:this |my |the )?screen""",
+        """save (?:this |my |the )?screen""",
+        """analy[sz]e (?:my |the )?screen""",
+        """describe (?:my |the )?screen"""
+    ).joinToString("|"),
+    RegexOption.IGNORE_CASE
+)
+
+/**
+ * True only for an explicit request about the current screen. Substring matches
+ * such as "what am I" or "showing" would attach a screenshot of whatever app is
+ * in front to an ordinary question.
+ */
+internal fun needsScreenContext(query: String): Boolean = SCREEN_REQUEST.containsMatchIn(query)
+
 internal fun isUserFacingStepError(error: String): Boolean =
     error.contains("opened", ignoreCase = true) ||
         error.contains("please", ignoreCase = true) ||
@@ -1838,22 +1861,6 @@ class AgentLoop @Inject constructor(
         }
         planManager.updatePlanStatus(PlanStatus.RUNNING)
         return false
-    }
-
-    /**
-     * True only when the user's query refers to what is currently on screen,
-     * so a screenshot is genuinely needed as context.
-     */
-    private fun needsScreenContext(query: String): Boolean {
-        val lower = query.lowercase()
-        val screenPhrases = listOf(
-            "screen", "screenshot", "looking at", "this page", "this app",
-            "what am i", "what's this", "what is this", "read this",
-            "displayed", "showing", "what do you see", "remember this",
-            "save this", "save meeting details", "save the meeting", "important information",
-            "save to notes", "add to notes", "add this to my notes", "read and remember"
-        )
-        return screenPhrases.any { lower.contains(it) }
     }
 
     private data class NeedsInputRetry(
