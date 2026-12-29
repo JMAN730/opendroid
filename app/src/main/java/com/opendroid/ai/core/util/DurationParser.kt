@@ -21,9 +21,11 @@ object DurationParser {
         var matched = false
 
         // Allow compact forms like "1h30m" by treating another digit as a valid unit boundary.
-        val hourPattern = Regex("""(\d+(?:\.\d+)?)\s*(?:hours|hour|hrs|hr|h)(?=\d|\b)""")
-        val minutePattern = Regex("""(\d+(?:\.\d+)?)\s*(?:minutes|minute|mins|min|m)(?=\d|\b)""")
-        val secondPattern = Regex("""(\d+(?:\.\d+)?)\s*(?:seconds|second|secs|sec|s)(?=\d|\b)""")
+        // Leading-dot amounts (".5 hours") are accepted; the lookbehind stops a match starting inside "1.5".
+        val amount = """(?<![\d.])(?:\d+(?:\.\d+)?|\.\d+)"""
+        val hourPattern = Regex("""($amount)\s*(?:hours|hour|hrs|hr|h)(?=\d|\b)""")
+        val minutePattern = Regex("""($amount)\s*(?:minutes|minute|mins|min|m)(?=\d|\b)""")
+        val secondPattern = Regex("""($amount)\s*(?:seconds|second|secs|sec|s)(?=\d|\b)""")
 
         hourPattern.findAll(normalized).forEach {
             totalSeconds += it.groupValues[1].toBigDecimal() * 3600.toBigDecimal()

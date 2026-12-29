@@ -345,6 +345,7 @@ class AliasResolverTest {
         assertEquals(5400, AliasResolver.extractTimerDuration("set a timer for 1.5 hours"))
         assertEquals(30, AliasResolver.extractTimerDuration("set a 0.5 min timer"))
         assertEquals(180, AliasResolver.extractTimerDuration("start a timer for 2m59.56s"))
+        assertEquals(1800, AliasResolver.extractTimerDuration("set a timer for .5 hours"))
     }
 
     @Test
