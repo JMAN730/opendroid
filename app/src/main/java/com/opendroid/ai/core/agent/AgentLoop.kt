@@ -1980,10 +1980,36 @@ class AgentLoop @Inject constructor(
 
         val paramKey = paramKeyForNeedsInput(needsInput, actionName)
         val newParams = originalParams.toMutableMap().apply { put(paramKey, answer) }
-        return NeedsInputRetry(
-            actionDispatcher.execute(actionName, newParams, context),
-            newParams
+        val result = dispatchNeedsInputAnswer(
+            canonicalActionName = actionDispatcher.canonicalActionName(actionName, newParams),
+            paramKey = paramKey,
+            params = newParams,
+            ask = { question -> askNeedsInputConfirmation(question, sessionId) },
+            dispatch = { params -> actionDispatcher.execute(actionName, params, context) }
         )
+        return NeedsInputRetry(result, newParams)
+    }
+
+    private suspend fun askNeedsInputConfirmation(question: String, sessionId: String): String {
+        val promptMsg = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            text = question,
+            sender = ChatMessage.Sender.AGENT,
+            modelBadge = "System"
+        )
+        conversationRepository.insertMessage(sessionId, promptMsg)
+        onSpeakCallback?.invoke(question)
+
+        val reply = awaitUserResponse(sessionId).trim()
+        if (reply.isNotEmpty()) {
+            val userEcho = ChatMessage(
+                id = UUID.randomUUID().toString(),
+                text = reply,
+                sender = ChatMessage.Sender.USER
+            )
+            conversationRepository.insertMessage(sessionId, userEcho)
+        }
+        return reply
     }
 
     /**
