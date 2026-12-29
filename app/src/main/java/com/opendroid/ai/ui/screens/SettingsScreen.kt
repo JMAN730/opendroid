@@ -2037,7 +2037,7 @@ fun SettingsScreen(
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Off by default. When on, OpenDroid continuously listens for \"OpenDroid\" using on-device speech recognition. Nearby speech is transcribed on this phone until the wake word is heard.",
+                                    text = "Off by default. When on, OpenDroid continuously listens for \"OpenDroid\" using on-device speech recognition. Nearby speech is transcribed on this phone until the wake word is heard. Voice commands and spoken plan approval are refused while the phone is locked.",
                                     fontSize = 12.sp,
                                     color = TextSecondary
                                 )
