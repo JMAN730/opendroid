@@ -45,6 +45,9 @@ class DurationParserTest {
         assertEquals(30, DurationParser.parseToSeconds("0.5 min"))
         assertEquals(5400, DurationParser.parseToSeconds("1.5h"))
         assertEquals(3, DurationParser.parseToSeconds(" 2.5 SECONDS "))
+        assertEquals(1800, DurationParser.parseToSeconds(".5 hours"))
+        assertEquals(30, DurationParser.parseToSeconds(".5m"))
+        assertEquals(1, DurationParser.parseToSeconds(".5s"))
     }
 
     @Test
