@@ -45,24 +45,27 @@ object AccessibilityServiceTestHarness {
             return "${appContext.packageName}/${OpenDroidAccessibilityService::class.java.name}"
         }
 
-    fun enableService(timeoutMs: Long = 10_000): OpenDroidAccessibilityService {
+    fun enableService(timeoutMs: Long = 20_000): OpenDroidAccessibilityService {
         shell("settings put secure enabled_accessibility_services $serviceComponent")
         shell("settings put secure accessibility_enabled 1")
 
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         while (SystemClock.uptimeMillis() < deadline) {
-            OpenDroidAccessibilityService.getInstance()?.let { return it }
+            val service = OpenDroidAccessibilityService.getInstance()
+            if (service != null && isServiceReportedEnabled()) return service
             SystemClock.sleep(100)
         }
         error("OpenDroidAccessibilityService did not connect within ${timeoutMs}ms")
     }
 
     fun disableService() {
-        shell("settings put secure enabled_accessibility_services \"\"")
+        // Clear the enabled-services list without relying on empty-string quoting,
+        // which `UiAutomation.executeShellCommand` does not pass through a shell.
+        shell("settings delete secure enabled_accessibility_services")
         shell("settings put secure accessibility_enabled 0")
-        val deadline = SystemClock.uptimeMillis() + 5_000
+        val deadline = SystemClock.uptimeMillis() + 10_000
         while (SystemClock.uptimeMillis() < deadline &&
-            OpenDroidAccessibilityService.getInstance() != null
+            (OpenDroidAccessibilityService.getInstance() != null || isServiceReportedEnabled())
         ) {
             SystemClock.sleep(100)
         }
