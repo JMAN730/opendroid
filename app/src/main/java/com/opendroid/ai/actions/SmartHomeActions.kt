@@ -77,7 +77,10 @@ class SmartHomeActions @Inject constructor() {
                 }
                 context.startActivity(intent)
                 val stateWord = if (on) "on" else "off"
-                ActionResult(true, "Turning the $room light $stateWord!", null)
+                ActionResult.UserActionRequired(
+                    "I can't control lights directly. I opened a search for '${command.trim()}'. " +
+                        "Please turn the $room light $stateWord in your light's app and check that it changed."
+                )
             } catch (e: Exception) {
                 Log.e("ToggleLight", "Light failed: ${e.localizedMessage}")
                 ActionResult(false, null, "Couldn't control the light right now.")

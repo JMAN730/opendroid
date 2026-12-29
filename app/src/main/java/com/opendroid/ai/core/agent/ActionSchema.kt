@@ -906,7 +906,7 @@ object ActionSchema {
 
         ActionDefinition(
             name = "SMART_HOME",
-            description = "Controls a smart home device",
+            description = "Hands a smart home command to Google Home or a search; the device is not controlled directly",
             params = listOf(
                 ParamDefinition("device", ParamType.STRING, true, "Device name"),
                 ParamDefinition("action", ParamType.STRING, true, "Action to perform"),
@@ -917,7 +917,7 @@ object ActionSchema {
         ),
         ActionDefinition(
             name = "TOGGLE_LIGHT",
-            description = "Toggles a smart light on or off",
+            description = "Opens a search for a light command; the light is not toggled directly",
             params = listOf(
                 ParamDefinition("room", ParamType.STRING, true, "Room name"),
                 ParamDefinition("on", ParamType.STRING, false, "on or off", defaultValue = "true"),
@@ -929,14 +929,14 @@ object ActionSchema {
         ),
         ActionDefinition(
             name = "SET_THERMOSTAT",
-            description = "Sets thermostat temperature",
+            description = "Opens a search for a thermostat command; the thermostat is not set directly",
             params = listOf(ParamDefinition("temperature", ParamType.STRING, true, "Temperature to set")),
             examples = listOf("set thermostat to 22", "AC to 24 degrees"),
             category = ActionCategory.SMART_HOME
         ),
         ActionDefinition(
             name = "LOCK_DOOR",
-            description = "Locks a smart door lock",
+            description = "Opens a search for locking a door; the lock is not contacted",
             params = listOf(ParamDefinition("location", ParamType.STRING, false, "Door location", defaultValue = "front door")),
             examples = listOf("lock the front door", "lock door"),
             category = ActionCategory.SMART_HOME,

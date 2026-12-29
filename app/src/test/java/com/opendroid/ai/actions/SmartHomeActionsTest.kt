@@ -10,6 +10,7 @@ import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.agent.ActionRisk
 import com.opendroid.ai.core.agent.ActionSchema
 import com.opendroid.ai.core.agent.isUserFacingStepError
+import com.opendroid.ai.core.agent.stopsPlanAfterUserHandOff
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,7 +86,7 @@ class SmartHomeActionsTest {
     }
 
     @Test
-    fun `toggle light includes optional details and reports on or off state`() = runBlocking {
+    fun `toggle light includes optional details and hands the change back to the user`() = runBlocking {
         val context = RecordingContext(baseContext)
 
         val onResult = execute(
@@ -99,8 +100,13 @@ class SmartHomeActionsTest {
             context
         )
 
-        assertTrue(onResult.success)
-        assertEquals("Turning the bedroom light on!", onResult.data)
+        assertHandOff(
+            onResult,
+            "I can't control lights directly. " +
+                "I opened a search for 'turn light on in bedroom to 40 percent color blue'. " +
+                "Please turn the bedroom light on in your light's app and check that it changed.",
+            falseClaim = "Turning the"
+        )
         assertEquals(
             "turn light on in bedroom to 40 percent color blue",
             context.lastStartedIntent?.getStringExtra("query")
@@ -112,8 +118,13 @@ class SmartHomeActionsTest {
             context
         )
 
-        assertTrue(offResult.success)
-        assertEquals("Turning the hallway light off!", offResult.data)
+        assertHandOff(
+            offResult,
+            "I can't control lights directly. " +
+                "I opened a search for 'turn light off in hallway'. " +
+                "Please turn the hallway light off in your light's app and check that it changed.",
+            falseClaim = "Turning the"
+        )
         assertEquals(
             "turn light off in hallway ",
             context.lastStartedIntent?.getStringExtra("query")
@@ -137,7 +148,13 @@ class SmartHomeActionsTest {
         expected.forEach { (word, state) ->
             val result = execute("TOGGLE_LIGHT", mapOf("room" to "bedroom", "on" to word), context)
 
-            assertEquals("Turning the bedroom light $state!", result.data)
+            assertHandOff(
+                result,
+                "I can't control lights directly. " +
+                    "I opened a search for 'turn light $state in bedroom'. " +
+                    "Please turn the bedroom light $state in your light's app and check that it changed.",
+                falseClaim = "Turning the"
+            )
             assertEquals(
                 "turn light $state in bedroom ",
                 context.lastStartedIntent?.getStringExtra("query")
@@ -227,6 +244,28 @@ class SmartHomeActionsTest {
         assertNotNull(definition)
         assertTrue(definition!!.neverAutoApprove)
         assertEquals(ActionRisk.IRREVERSIBLE, ActionSchema.riskForAction("LOCK_DOOR"))
+        assertTrue(stopsPlanAfterUserHandOff("LOCK_DOOR"))
+        assertFalse(stopsPlanAfterUserHandOff("TOGGLE_LIGHT"))
+    }
+
+    @Test
+    fun `smart home schema descriptions do not claim the device was controlled`() {
+        assertEquals(
+            "Hands a smart home command to Google Home or a search; the device is not controlled directly",
+            ActionSchema.getAction("SMART_HOME")!!.description
+        )
+        assertEquals(
+            "Opens a search for a light command; the light is not toggled directly",
+            ActionSchema.getAction("TOGGLE_LIGHT")!!.description
+        )
+        assertEquals(
+            "Opens a search for a thermostat command; the thermostat is not set directly",
+            ActionSchema.getAction("SET_THERMOSTAT")!!.description
+        )
+        assertEquals(
+            "Opens a search for locking a door; the lock is not contacted",
+            ActionSchema.getAction("LOCK_DOOR")!!.description
+        )
     }
 
     private fun assertHandOff(result: ActionResult, expectedMessage: String, falseClaim: String) {

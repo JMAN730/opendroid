@@ -108,10 +108,11 @@ internal fun isUserFacingStepError(error: String): Boolean =
 /**
  * Whether the rest of a plan must not run after this action hands off to the user. The outcome of
  * a UPI payment can't be observed, so a later "tell John I paid" could announce a payment that the
- * user cancelled or is still confirming.
+ * user cancelled or is still confirming. A lock hand-off is the same shape: a later step must not
+ * continue as if the door were already locked.
  */
 internal fun stopsPlanAfterUserHandOff(canonicalActionName: String): Boolean =
-    canonicalActionName == "PAY_UPI"
+    canonicalActionName == "PAY_UPI" || canonicalActionName == "LOCK_DOOR"
 
 /**
  * The user-facing failure text a plan summary should speak: the step that just stopped the plan
