@@ -53,6 +53,9 @@ data class LLMConfig(
     val copilotUrl: String = "",
     val multiAgentModeEnabled: Boolean = false,
     val showFloatingButton: Boolean = true,
+    // Off by default: accessibility must not start logging app opens until the
+    // user opts in on the Routines screen.
+    val habitLearningEnabled: Boolean = false,
     val isDarkMode: Boolean = true,
     val lastModelFetch: Map<String, Long> = emptyMap(), // Provider -> last fetch timestamp
     val modelCache: Map<String, List<AIModel>> = emptyMap() // Provider -> cached AIModels list

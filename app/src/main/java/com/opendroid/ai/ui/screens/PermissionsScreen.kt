@@ -757,5 +757,5 @@ private fun cardDescription(card: PermissionCardId): String = when (card) {
         "Needed to adjust brightness, volume, and other system settings."
 
     PermissionCardId.ACCESSIBILITY ->
-        "Enables full agent screen automation (clicks & inputs)."
+        "Enables full agent screen automation (clicks & inputs). Habit learning stays off until you turn it on in Routines."
 }

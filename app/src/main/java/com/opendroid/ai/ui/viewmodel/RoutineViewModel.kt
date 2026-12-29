@@ -9,6 +9,7 @@ import com.opendroid.ai.data.models.HabitEvent
 import com.opendroid.ai.data.models.HabitRoutine
 import com.opendroid.ai.data.models.PlanStep
 import com.opendroid.ai.data.models.RoutineStatus
+import com.opendroid.ai.data.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +41,8 @@ private val ACTIVE_SECTION_STATUSES = setOf(RoutineStatus.APPROVED, RoutineStatu
 @HiltViewModel
 class RoutineViewModel @Inject constructor(
     private val habitRoutineEngine: HabitRoutineEngine,
-    private val habitDao: HabitDao
+    private val habitDao: HabitDao,
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     // One flow for both sections: two separate Room queries can publish an approved routine
@@ -54,6 +56,16 @@ class RoutineViewModel @Inject constructor(
 
     val recentEvents: StateFlow<List<HabitEvent>> = habitRoutineEngine.recentEventsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val habitLearningEnabled: StateFlow<Boolean> = settingsRepository.llmConfig
+        .map { it.habitLearningEnabled }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setHabitLearningEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateConfig { it.copy(habitLearningEnabled = enabled) }
+        }
+    }
 
     fun approveRoutine(routineId: String) {
         viewModelScope.launch {
