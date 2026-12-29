@@ -40,6 +40,7 @@ fun RoutinesScreen(
     val suggestedRoutines = routinesUiState.suggested
     val activeRoutines = routinesUiState.active
     val recentEvents by viewModel.recentEvents.collectAsState()
+    val habitLearningEnabled by viewModel.habitLearningEnabled.collectAsState()
 
     var isExecuting by remember { mutableStateOf<String?>(null) }
 
@@ -269,8 +270,28 @@ fun RoutinesScreen(
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Learn from app opens",
+                                color = AppTheme.colors.textPrimary,
+                                fontSize = 13.sp
+                            )
+                            Switch(
+                                checked = habitLearningEnabled,
+                                onCheckedChange = { viewModel.setHabitLearningEnabled(it) }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Tracked Events: ${recentEvents.size} recent activities logged.\nOpenDroid securely analyzes on-device app switches to learn your daily routines without cloud data transfer.",
+                            text = if (habitLearningEnabled) {
+                                "Tracked Events: ${recentEvents.size} recent activities logged.\nHabit learning records which apps you open, on which days and times. Suggested routines stay on this screen until you approve them. Approved routine names can be included in later prompts."
+                            } else {
+                                "Habit learning is off. OpenDroid will not record which apps you open until you turn this on."
+                            },
                             color = AppTheme.colors.textSecondary,
                             fontSize = 12.sp,
                             lineHeight = 18.sp

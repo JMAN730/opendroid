@@ -10,6 +10,7 @@ import com.opendroid.ai.core.routine.FakeMacroDao
 import com.opendroid.ai.core.routine.FakeNotificationDao
 import com.opendroid.ai.core.routine.FakeSensitiveMemoryStore
 import com.opendroid.ai.core.routine.HabitRoutineEngine
+import com.opendroid.ai.core.routine.testSettingsRepository
 import com.opendroid.ai.core.security.ProfileStoreResult
 import com.opendroid.ai.core.security.UserProfile
 import com.opendroid.ai.core.security.UserProfileStore
@@ -79,7 +80,10 @@ class RoutineMemoryPromptTest {
             macroDao = FakeMacroDao(),
             notificationDao = FakeNotificationDao(),
             personalGrowthEngine = dagger.Lazy { personalGrowthEngine },
-            actionSequenceExecutor = dagger.Lazy { throw UnsupportedOperationException() }
+            actionSequenceExecutor = dagger.Lazy { throw UnsupportedOperationException() },
+            settingsRepository = testSettingsRepository().also { settings ->
+                runBlocking { settings.updateConfig { it.copy(habitLearningEnabled = true) } }
+            }
         )
     }
 

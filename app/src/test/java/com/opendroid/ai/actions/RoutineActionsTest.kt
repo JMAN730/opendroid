@@ -63,7 +63,8 @@ class RoutineActionsTest {
             macroDao = macroDao,
             notificationDao = notificationDao,
             personalGrowthEngine = dagger.Lazy { personalGrowthEngine },
-            actionSequenceExecutor = dagger.Lazy { actionSequenceExecutor }
+            actionSequenceExecutor = dagger.Lazy { actionSequenceExecutor },
+            settingsRepository = testSettingsRepository()
         )
 
         routineActions = RoutineActions(

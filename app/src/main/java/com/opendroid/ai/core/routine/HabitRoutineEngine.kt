@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
@@ -51,7 +52,8 @@ class HabitRoutineEngine @Inject constructor(
     private val macroDao: MacroDao,
     private val notificationDao: NotificationDao,
     private val personalGrowthEngine: dagger.Lazy<PersonalGrowthEngine>,
-    private val actionSequenceExecutor: dagger.Lazy<ActionSequenceExecutor>
+    private val actionSequenceExecutor: dagger.Lazy<ActionSequenceExecutor>,
+    private val settingsRepository: com.opendroid.ai.data.repository.SettingsRepository
 ) {
     companion object {
         private const val TAG = "HabitRoutineEngine"
@@ -99,6 +101,7 @@ class HabitRoutineEngine @Inject constructor(
         val minuteOfHour = cal.get(Calendar.MINUTE)
 
         engineScope.launch {
+            if (!settingsRepository.llmConfig.first().habitLearningEnabled) return@launch
             val entity = HabitEventEntity(
                 id = UUID.randomUUID().toString(),
                 eventType = HabitEventType.APP_OPEN.name,
@@ -152,6 +155,9 @@ class HabitRoutineEngine @Inject constructor(
      * it generates a suggested routine for the user.
      */
     suspend fun detectRoutines(lookbackDays: Int = 14, minRepetitions: Int = 3): List<HabitRoutine> {
+        if (!settingsRepository.llmConfig.first().habitLearningEnabled) {
+            return habitDao.getAllRoutines().map { it.toDomainModel() }
+        }
         val since = System.currentTimeMillis() - (lookbackDays.toLong() * 24 * 60 * 60 * 1000L)
         val events = habitDao.getEventsSince(since)
         if (events.isEmpty()) return emptyList()
@@ -226,22 +232,10 @@ class HabitRoutineEngine @Inject constructor(
             }
         }
 
-        // Save newly discovered routines to DAO and Personal Knowledge Graph
+        // Suggestions stay on the Routines screen. Only an approved routine is
+        // written into long-term memory, which later prompts can include.
         for (routine in discoveredRoutines) {
             habitDao.insertRoutine(routine)
-
-            // Feed pattern into PKG. Detection rediscovers SUGGESTED routines on every run,
-            // so this updates the routine's one node rather than adding another.
-            try {
-                personalGrowthEngine.get().upsertRoutineNode(
-                    routineId = routine.id,
-                    label = routine.name,
-                    summary = "Detected routine: ${routine.name} (${routine.triggerLabel}) - ${routine.description}",
-                    properties = mapOf("confidence" to routine.confidence.toString())
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to update PKG for routine ${routine.id}: ${e.message}")
-            }
         }
 
         return habitDao.getAllRoutines().map { it.toDomainModel() }

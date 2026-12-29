@@ -399,6 +399,7 @@ class PersonalGrowthEngine @Inject constructor(
     suspend fun generateSynthesizedContext(query: String = ""): String {
         val snapshot = getSnapshot()
         val longTerm = snapshot.getNodesByTier(MemoryTier.LONG_TERM)
+            .filterNot { it.summary.startsWith("Detected routine:") }
         val patterns = snapshot.getNodesByTier(MemoryTier.LEARNED_PATTERN).filter { it.confidence >= 0.6f }
 
         val sb = StringBuilder()
