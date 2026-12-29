@@ -75,6 +75,10 @@ class MemoryManager @Inject constructor(
             // Contact picks are resolver lookups holding a third party's number, not facts
             // about the user, and this context goes to the LLM with every prompt.
             .filterNot { it.key.startsWith(CONTACT_PREF_PREFIX) }
+            // Saved notes and screen captures can hold third-party text. They stay
+            // retrievable through READ_NOTES / RECALL_MEMORY, and stay out of the
+            // unfenced [Facts about User] block that rides every prompt.
+            .filterNot { it.key.startsWith(NOTE_PREFIX) || it.key.startsWith(SCREEN_NOTE_PREFIX) }
             // Notification patterns reach the prompt through getLearnedPatterns below.
             .filterNot { it.key.startsWith(NotificationIntelligence.PATTERN_PREFIX) }
             // Knowledge-graph rows are raw node JSON; the growth section below already summarises
@@ -348,6 +352,8 @@ class MemoryManager @Inject constructor(
 
     private companion object {
         const val CONTACT_PREF_PREFIX = "contact_pref_"
+        const val NOTE_PREFIX = "note_"
+        const val SCREEN_NOTE_PREFIX = "screen_note_"
         const val PKG_NODE_PREFIX = "pkg_node_"
         const val PKG_RELATION_KEY = "pkg_relations_index"
     }
