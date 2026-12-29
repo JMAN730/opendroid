@@ -118,7 +118,7 @@
     <p>OpenDroid processes certain data <strong>entirely on your device</strong> to provide its autonomous agent capabilities:</p>
 
     <h3>3.1 Accessibility Service Data</h3>
-    <p>OpenDroid uses Android Accessibility Services to read screen content, perform clicks, scroll actions, and navigate apps on your behalf. This data is processed in real-time and in memory only — it is <strong>not stored persistently</strong> nor transmitted off your device by the App itself.</p>
+    <p>OpenDroid uses Android Accessibility Services to read screen content, perform clicks, scroll actions, and navigate apps on your behalf. Screen content is processed in real-time and in memory only — it is <strong>not stored persistently</strong> nor transmitted off your device by the App itself. Habit learning, which records which apps you open, is off until you turn it on in Routines.</p>
 
     <h3>3.2 Voice and Audio Data</h3>
     <p>If you enable the voice interface, OpenDroid accesses your microphone for wake word detection and speech-to-text conversion. Audio is processed locally using Android's built-in speech recognition engine. Audio recordings are <strong>not stored or transmitted</strong> by OpenDroid.</p>
@@ -152,7 +152,7 @@
     <h2>5. Permissions</h2>
     <p>OpenDroid requests certain Android permissions to function. All requested permissions are used to execute actions locally on your device at your direction:</p>
     <ul>
-      <li><strong>Accessibility Service:</strong> Required for UI automation, screen reading, and app control. Data is processed in real-time in memory only.</li>
+      <li><strong>Accessibility Service:</strong> Required for UI automation, screen reading, and app control. Screen content is processed in real-time in memory only. Habit learning is a separate opt-in and is off by default.</li>
       <li><strong>Location (ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, ACCESS_BACKGROUND_LOCATION):</strong> Used to fetch local weather updates and execute location-based commands. Your city or region is included in a query to your LLM provider only when the request is about weather, directions, maps, or nearby places. GPS coordinates are not added to these queries.</li>
       <li><strong>Calendar (READ_CALENDAR, WRITE_CALENDAR):</strong> Used to view, add, or edit events in your device calendar on your request.</li>
       <li><strong>Storage (READ_EXTERNAL_STORAGE, WRITE_EXTERNAL_STORAGE, Storage Access Framework):</strong> Used to save local database records, save system screenshots for planning, and manage local assets within the app workspace or user-selected folders.</li>
