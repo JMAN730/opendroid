@@ -501,10 +501,6 @@ class SystemActions @Inject constructor(
             val message = params["message"] ?: params["question"] ?: "Do you want to proceed with this action?"
 
             return askForConfirmation(message) { prompt ->
-                // Speak the confirmation warning
-                agentLoop.get().onSpeakCallback?.invoke(prompt)
-
-                // Display Toast on main thread
                 try {
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         android.widget.Toast.makeText(context, prompt, android.widget.Toast.LENGTH_LONG).show()
@@ -513,7 +509,7 @@ class SystemActions @Inject constructor(
                     // Ignore toast errors if any
                 }
 
-                agentLoop.get().awaitUserResponse()
+                agentLoop.get().postAndAwaitUserResponse(prompt)
             }
         }
     }
@@ -765,8 +761,6 @@ class SystemActions @Inject constructor(
             }
             val promptText = speakText.toString()
 
-            agentLoop.get().onSpeakCallback?.invoke(promptText)
-
             try {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     android.widget.Toast.makeText(context, promptText, android.widget.Toast.LENGTH_LONG).show()
@@ -775,7 +769,7 @@ class SystemActions @Inject constructor(
                 // Ignore toast errors
             }
 
-            val userResponse = agentLoop.get().awaitUserResponse()
+            val userResponse = agentLoop.get().postAndAwaitUserResponse(promptText)
 
             val selectedOption = matchResponseToOption(userResponse, options)
                 ?: return ActionResult(false, null, "Could not understand your selection: '$userResponse'")
@@ -862,13 +856,12 @@ class SystemActions @Inject constructor(
         override val name: String = "ASK_USER"
         override suspend fun execute(params: Map<String, String>, context: Context): ActionResult {
             val question = params["question"] ?: params["message"] ?: "Please provide the required information."
-            agentLoop.get().onSpeakCallback?.invoke(question)
             try {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     android.widget.Toast.makeText(context, question, android.widget.Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {}
-            return askUserResult(agentLoop.get().awaitUserResponse().trim())
+            return askUserResult(agentLoop.get().postAndAwaitUserResponse(question).trim())
         }
     }
 
