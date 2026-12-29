@@ -32,9 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,9 +79,13 @@ class AutoReplySettingsScreenTest {
             }
         }
         clearCannedReplyField()
+        composeRule.waitUntil(WAIT_MILLIS) { viewModel.config.customReplyText == null }
+        composeRule.waitForIdle()
 
         composeRule.runOnIdle { lifecycleOwner.lifecycle.currentState = Lifecycle.State.CREATED }
+        composeRule.waitForIdle()
 
+        assertEquals(Lifecycle.State.CREATED, lifecycleOwner.lifecycle.currentState)
         assertCannedReplyCleared(repository)
     }
 
@@ -146,13 +148,17 @@ class AutoReplySettingsScreenTest {
     }
 
     private fun assertCannedReplyCleared(repository: SettingsRepository) {
-        assertNotNull(
-            "the cleared canned reply never reached the store",
-            runBlocking {
-                withTimeoutOrNull(WAIT_MILLIS) {
-                    repository.autoReplyConfig.first { it.customReplyText == null }
-                }
-            }
+        // Poll the current snapshot. A single Flow collector can miss the DataStore
+        // write under Robolectric even after the value has already landed.
+        val deadline = System.currentTimeMillis() + WAIT_MILLIS
+        var current: String? = CANNED_REPLY
+        while (System.currentTimeMillis() < deadline) {
+            current = runBlocking { repository.autoReplyConfig.first().customReplyText }
+            if (current == null) return
+            Thread.sleep(50)
+        }
+        throw AssertionError(
+            "the cleared canned reply never reached the store; store still has $current"
         )
     }
 

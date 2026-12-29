@@ -85,7 +85,7 @@ class StorageWorkspaceProviderTest {
         val file = StorageWorkspaceProvider.resolveFile(context, "/sdcard/OpenDroid/document.pdf")
         val ws = StorageWorkspaceProvider.getDefaultWorkspaceDir(context)
         assertTrue(file.canonicalPath.startsWith(ws.canonicalPath))
-        assertTrue(file.canonicalPath.endsWith("OpenDroid/document.pdf"))
+        assertTrue(file.canonicalPath.replace('\\', '/').endsWith("OpenDroid/document.pdf"))
     }
 
     @Test
