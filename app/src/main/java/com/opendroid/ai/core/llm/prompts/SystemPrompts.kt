@@ -286,9 +286,13 @@ $schema
             Instead use CHAT to tell user internet connection is needed.
             """ else ""}
 
-            ${if (deviceState.contains("Location: Unknown") || deviceState.contains("Location: Permission needed") || deviceState.contains("Location: Location disabled")) """
+            ${if (deviceState.contains("Location: Permission needed") || deviceState.contains("Location: Location disabled")) """
             IMPORTANT: Location is not available.
             For GET_WEATHER, use ASK_USER to ask for city name.
+            Do NOT assume the user's location.
+            """ else if (deviceState.contains("Location: Unknown")) """
+            IMPORTANT: The user's place name is not available.
+            For GET_WEATHER with no city given, set location to "current location" so the device resolves it.
             Do NOT assume the user's location.
             """ else ""}
         """.trimIndent()

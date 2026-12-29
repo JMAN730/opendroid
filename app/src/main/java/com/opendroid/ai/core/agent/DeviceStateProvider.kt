@@ -17,6 +17,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -254,7 +255,19 @@ class DeviceStateProvider internal constructor(
 
     // ── Location ────────────────────────────────────────
 
-    fun getLocationContext(): String {
+    fun getLocationContext(): String = locationContextWith(::cachedLocationContext)
+
+    /**
+     * Like [getLocationContext], but waits up to [geocodeTimeoutMs] for a place name that isn't
+     * cached yet. For prompts that need the location.
+     */
+    internal suspend fun resolveLocationContext(): String =
+        locationContextWith { lat, lng ->
+            val key = locationCacheKey(lat, lng)
+            cachedLocation?.takeIf { it.first == key }?.second ?: refreshLocationContext(lat, lng)
+        }
+
+    private inline fun locationContextWith(resolve: (Double, Double) -> String): String {
         return try {
             // Check permission first
             val hasFineLocation = ContextCompat.checkSelfPermission(
@@ -316,8 +329,9 @@ class DeviceStateProvider internal constructor(
                 return "Locating..."
             }
 
-            // Reading the cache only: this runs during composition and prompt building
-            cachedLocationContext(location.latitude, location.longitude)
+            resolve(location.latitude, location.longitude)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: SecurityException) {
             Log.e(TAG, "Location permission denied: ${e.message}")
             "Permission denied"
@@ -334,8 +348,8 @@ class DeviceStateProvider internal constructor(
     fun getConnectivity(): String = getConnectivityState()
 
     /**
-     * Returns the place name cached for these coordinates, or the coordinates themselves while
-     * a background lookup fills the cache. Never waits on the geocoder.
+     * Returns the place name cached for these coordinates, or "Unknown" while a background
+     * lookup fills the cache. Never waits on the geocoder, as this runs during composition.
      */
     private fun cachedLocationContext(lat: Double, lng: Double): String {
         val key = locationCacheKey(lat, lng)
@@ -349,31 +363,35 @@ class DeviceStateProvider internal constructor(
                 }
             }
         }
-        return formatCoordinates(lat, lng)
+        return "Unknown"
     }
 
     /**
-     * Looks the place name up on [Dispatchers.IO] and caches it. Gives up after
-     * [geocodeTimeoutMs] and returns the coordinates instead.
+     * Looks the place name up on [Dispatchers.IO] and caches it. Returns "Unknown" when the
+     * lookup fails, finds nothing, or runs past [geocodeTimeoutMs]. Coordinates are never returned.
      */
     internal suspend fun refreshLocationContext(lat: Double, lng: Double): String =
         withContext(Dispatchers.IO) {
-            val name = withTimeoutOrNull(geocodeTimeoutMs) { reverseGeocoder.lookup(lat, lng) }
-            if (name != null) {
+            val name = try {
+                withTimeoutOrNull(geocodeTimeoutMs) { reverseGeocoder.lookup(lat, lng) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Reverse geocoding failed: ${e.message}")
+                null
+            }
+            if (!name.isNullOrBlank()) {
                 val resolved = locationCacheKey(lat, lng) to name
                 cachedLocation = resolved
                 _resolvedLocation.value = resolved
                 name
             } else {
-                formatCoordinates(lat, lng)
+                "Unknown"
             }
         }
 
     private fun locationCacheKey(lat: Double, lng: Double): String =
         String.format(Locale.US, "%.2f,%.2f", lat, lng)
-
-    private fun formatCoordinates(lat: Double, lng: Double): String =
-        String.format(Locale.US, "%.2f, %.2f", lat, lng)
 
     // ── Network Change Listener ─────────────────────────
 
@@ -431,11 +449,15 @@ class DeviceStateProvider internal constructor(
 
     // ── Full State String ───────────────────────────────
 
+    /** [getFullStateString] for [query]'s prompt, with the location only when [query] needs it. */
+    internal fun getPromptStateString(query: String): String =
+        getFullStateString(includeLocation = needsLocationContext(query))
+
     /**
      * Build a complete device state string for LLM context.
      * Called each time the agent processes a request — always fresh.
      */
-    fun getFullStateString(): String {
+    fun getFullStateString(includeLocation: Boolean = true): String {
         val battery = getBatteryLevel()
         val batteryStr = if (battery >= 0) "$battery%" else "Unknown"
         val charging = if (isCharging()) " (charging)" else ""
@@ -443,7 +465,6 @@ class DeviceStateProvider internal constructor(
         val connectivity = getConnectivityState()
         val internetAvailable = isInternetAvailable()
         val bluetooth = getBluetoothState()
-        val location = getLocationContext()
         val timezone = TimeZone.getDefault().id
 
         // Current date/time — essential for LLM temporal awareness
@@ -462,11 +483,39 @@ class DeviceStateProvider internal constructor(
             append("Battery: $batteryStr$charging, ")
             append("WiFi: $wifi, ")
             append("Internet: $internetStr, ")
-            append("Bluetooth: $bluetooth, ")
-            append("Location: $location")
+            append("Bluetooth: $bluetooth")
+            if (includeLocation) append(", Location: ${getLocationContext()}")
         }
     }
 }
+
+private val LOCATION_INTENT = Regex(
+    listOf(
+        // Weather
+        "weather", "forecasts?", "rain(?:s|ing|y|fall)?", "snow(?:s|ing|y|fall)?", "sunny", "cloudy",
+        "overcast", "humid(?:ity)?", "drizzl(?:e|ing)", "(?:thunder)?storms?", "umbrella",
+        "precipitation", "windy", "air quality", "aqi", "sunrise", "sunset",
+        "(?:temperature|temp) outside", "outside temperature",
+        // Directions and maps
+        "directions", "navigat(?:e|ion)", "maps?", "routes?", "traffic", "commute",
+        "how (?:to|do i|can i|should i|would i) (?:(?:get|go|drive|walk) to|reach)",
+        "take me to", "drive to", "walk to", "how far", "distance (?:to|from)", "from here",
+        // Places
+        "near me", "near by", "nearby", "near here", "nearest", "closest", "around me",
+        "around here", "close by", "close to me", "my area", "this area", "where am i",
+        "my location", "current location", "my city", "this city", "things to do",
+        "places? to (?:eat|visit|go|see|stay|shop)",
+        "local (?:news|events?|restaurants?|shops?|stores?|businesses?)",
+        "(?:find|search for|recommend|suggest|show me|looking for|where(?: is|'s| are)) " +
+            "(?:(?:a|an|the|some|good|best|cheap|nice) )*" +
+            "(?:restaurants?|cafes?|coffee shops?|pharmac(?:y|ies)|hospitals?|atms?|gas stations?|" +
+            "petrol pumps?|hotels?|parks?|malls?|supermarkets?|grocery stores?)"
+    ).joinToString("|", prefix = "\\b(?:", postfix = ")\\b") { it.replace(" ", "\\s+") },
+    RegexOption.IGNORE_CASE
+)
+
+/** Whether [query] is about weather, directions, maps or places, so its prompt needs the location. */
+internal fun needsLocationContext(query: String): Boolean = LOCATION_INTENT.containsMatchIn(query)
 
 private class AndroidReverseGeocoder(private val context: Context) : ReverseGeocoder {
 

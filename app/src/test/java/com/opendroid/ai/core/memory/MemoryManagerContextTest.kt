@@ -1,10 +1,15 @@
 package com.opendroid.ai.core.memory
 
+import android.Manifest
 import android.app.Application
+import android.content.Context
+import android.location.Location
+import android.location.LocationManager
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.opendroid.ai.core.agent.Contact
 import com.opendroid.ai.core.agent.DeviceStateProvider
+import com.opendroid.ai.core.agent.ReverseGeocoder
 import com.opendroid.ai.core.memory.graph.PersonalGrowthEngine
 import com.opendroid.ai.core.security.ProfileStoreResult
 import com.opendroid.ai.core.security.SensitiveMemoryStore
@@ -25,7 +30,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 /**
  * A contact pick is a lookup row for the resolver, not a fact about the user, so its
@@ -50,15 +57,19 @@ class MemoryManagerContextTest {
             taskHistoryDao = database.taskHistoryDao(),
             macroDao = database.macroDao()
         )
+        manager = managerWith(DeviceStateProvider(context))
+    }
+
+    private fun managerWith(deviceStateProvider: DeviceStateProvider): MemoryManager {
         val conversationRepository = ConversationRepository(
             database,
             database.conversationDao(),
             database.chatSessionDao()
         )
         val extractor = MemoryExtractor(memoryRepository)
-        val workingMemory = WorkingMemory(context, DeviceStateProvider(context))
+        val workingMemory = WorkingMemory(context, deviceStateProvider)
         val notificationIntelligence = NotificationIntelligence(database.notificationDao(), memoryRepository)
-        manager = MemoryManager(
+        return MemoryManager(
             workingMemory = workingMemory,
             episodicMemory = EpisodicMemory(conversationRepository),
             semanticMemory = SemanticMemory(memoryRepository, extractor),
@@ -108,6 +119,75 @@ class MemoryManagerContextTest {
         assertEquals(listOf("john" to "John Doe"), manager.getAllContactPreferences().map { it.first to it.second.name })
     }
 
+    @Test
+    fun `a request that doesn't need the location gets no location`() = runBlocking {
+        listOf(LAT to LNG, 51.501364 to -0.141890).forEach { (lat, lng) ->
+            setLastKnownLocation(lat, lng)
+            val geocoders = listOf(
+                ReverseGeocoder { _, _ -> "London, United Kingdom" },
+                ReverseGeocoder { _, _ -> throw IOException("Service not Available") },
+                ReverseGeocoder { _, _ -> null }
+            )
+            geocoders.forEach { geocoder ->
+                val provider = DeviceStateProvider(context, geocoder)
+                provider.refreshLocationContext(lat, lng)
+
+                val relevant = managerWith(provider).getRelevantContext("tell me a joke")
+
+                assertTrue(relevant, relevant.contains("Device State: Battery="))
+                assertFalse(relevant, relevant.contains("Location="))
+                assertFalse(relevant, relevant.contains("London"))
+                assertNoCoordinates(relevant)
+            }
+        }
+    }
+
+    @Test
+    fun `weather and directions requests get the place name`() = runBlocking {
+        setLastKnownLocation(LAT, LNG)
+        listOf("what's the weather today?", "directions to the airport").forEach { query ->
+            val provider = DeviceStateProvider(context, ReverseGeocoder { _, _ -> "London, United Kingdom" })
+
+            val relevant = managerWith(provider).getRelevantContext(query)
+
+            assertTrue(relevant, relevant.contains("Device State: Location=London, United Kingdom, Battery="))
+        }
+    }
+
+    @Test
+    fun `a weather request gets Unknown when geocoding fails`() = runBlocking {
+        setLastKnownLocation(LAT, LNG)
+        val provider = DeviceStateProvider(context, ReverseGeocoder { _, _ -> throw IOException("Service not Available") })
+
+        val relevant = managerWith(provider).getRelevantContext("what's the weather today?")
+
+        assertTrue(relevant, relevant.contains("Device State: Location=Unknown, Battery="))
+        assertNoCoordinates(relevant)
+    }
+
+    private fun setLastKnownLocation(lat: Double, lng: Double) {
+        shadowOf(context).grantPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        shadowOf(locationManager).setProviderEnabled(LocationManager.NETWORK_PROVIDER, true)
+        shadowOf(locationManager).setLastKnownLocation(
+            LocationManager.NETWORK_PROVIDER,
+            Location(LocationManager.NETWORK_PROVIDER).apply {
+                latitude = lat
+                longitude = lng
+                time = System.currentTimeMillis()
+            }
+        )
+    }
+
+    private fun assertNoCoordinates(text: String) {
+        listOf("51.5014", "-0.1419", "51.51", "-0.13", "51.50", "-0.14", "51.5074", "-0.1278").forEach {
+            assertFalse("$it found in: $text", text.contains(it))
+        }
+    }
+
     private object NoProfile : UserProfileStore {
         override fun read(): ProfileStoreResult<UserProfile?> = ProfileStoreResult.Success(null)
         override fun write(profile: UserProfile): ProfileStoreResult<Unit> = ProfileStoreResult.Success(Unit)
@@ -126,5 +206,7 @@ class MemoryManagerContextTest {
 
     private companion object {
         const val PHONE = "+447700900123"
+        const val LAT = 51.5074
+        const val LNG = -0.1278
     }
 }

@@ -49,8 +49,10 @@ class InformationActions @Inject constructor() {
         override val name: String = "GET_WEATHER"
         override suspend fun execute(params: Map<String, String>, context: Context): ActionResult {
             var location = params["location"]
+            var usedCoordinates = false
 
             // If no location provided or it's a generic placeholder, try to resolve from device
+            if (location.equals("unknown", ignoreCase = true)) location = "current location"
             if (location == null || location == "current location" || location.isBlank()) {
                 try {
                     val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
@@ -73,6 +75,7 @@ class InformationActions @Inject constructor() {
                             } catch (e: Exception) {
                                 // Geocoder failed, use coordinates
                                 location = "${lastLocation.latitude},${lastLocation.longitude}"
+                                usedCoordinates = true
                             }
                         }
                     }
@@ -106,10 +109,12 @@ class InformationActions @Inject constructor() {
                 }
                 context.startActivity(intent)
 
+                // The result is fed back to the LLM, so it must not carry the coordinates.
+                val shownLocation = if (usedCoordinates) "your current location" else location
                 val resultMsg = if (weatherCondition != "Unknown") {
-                    "The current weather in $location is $weatherCondition. Opened search for details."
+                    "The current weather in $shownLocation is $weatherCondition. Opened search for details."
                 } else {
-                    "Here's the weather for $location! Opened search for details."
+                    "Here's the weather for $shownLocation! Opened search for details."
                 }
                 ActionResult(true, resultMsg, null)
             } catch (e: Exception) {

@@ -741,7 +741,8 @@ private fun cardTitle(card: PermissionCardId): String = when (card) {
 
 private fun cardDescription(card: PermissionCardId): String = when (card) {
     PermissionCardId.MICROPHONE -> "Needed for wake word and speech recognition."
-    PermissionCardId.LOCATION -> "Needed to fetch weather, directions, and maps."
+    PermissionCardId.LOCATION ->
+        "Needed for weather, directions, maps, and nearby places. Your city is shared with your AI provider only for requests like these."
     PermissionCardId.SMS_TELEPHONY -> "Needed to read and send messages, and place calls."
     PermissionCardId.CONTACTS_CALENDAR ->
         "Needed to resolve recipient names and manage events."
