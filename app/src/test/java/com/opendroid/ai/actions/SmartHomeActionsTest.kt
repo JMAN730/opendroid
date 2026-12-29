@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.agent.ActionRisk
 import com.opendroid.ai.core.agent.ActionSchema
+import com.opendroid.ai.core.agent.isUserFacingStepError
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,10 +48,11 @@ class SmartHomeActionsTest {
             context
         )
 
-        assertTrue(result.success)
-        assertEquals(
-            "Got it \u2014 telling Google Home to toggle the living room fan!",
-            result.data
+        assertHandOff(
+            result,
+            "I can't control smart home devices directly. I opened Google Home. " +
+                "Please control the living room fan there and check that it changed.",
+            falseClaim = "telling Google Home"
         )
         assertEquals(
             GOOGLE_HOME_PACKAGE,
@@ -68,8 +70,13 @@ class SmartHomeActionsTest {
             context
         )
 
-        assertTrue(result.success)
-        assertEquals("Google Home isn't installed, so I searched for it instead.", result.data)
+        assertHandOff(
+            result,
+            "I can't control smart home devices directly. " +
+                "I opened a search for 'turn off kitchen light now'. " +
+                "Please control the kitchen light in its own app and check that it changed.",
+            falseClaim = "telling Google Home"
+        )
         assertEquals(Intent.ACTION_WEB_SEARCH, context.lastStartedIntent?.action)
         assertEquals(
             "turn off kitchen light now",
@@ -156,8 +163,13 @@ class SmartHomeActionsTest {
 
         val result = execute("SET_THERMOSTAT", mapOf("temperature" to "22"), context)
 
-        assertTrue(result.success)
-        assertEquals("Setting thermostat to 22!", result.data)
+        assertHandOff(
+            result,
+            "I can't control thermostats directly. " +
+                "I opened a search for 'set thermostat temperature to 22'. " +
+                "Please set it to 22 in your thermostat's app and check the temperature.",
+            falseClaim = "Setting thermostat"
+        )
         assertEquals(
             "set thermostat temperature to 22",
             context.lastStartedIntent?.getStringExtra("query")
@@ -170,8 +182,12 @@ class SmartHomeActionsTest {
 
         val defaultResult = execute("LOCK_DOOR", emptyMap(), context)
 
-        assertTrue(defaultResult.success)
-        assertEquals("Locking the front door!", defaultResult.data)
+        assertHandOff(
+            defaultResult,
+            "I can't control smart locks directly. I opened a search for 'lock front door'. " +
+                "Please lock it in your lock's app and check it's locked.",
+            falseClaim = "Locking"
+        )
         assertEquals("lock front door", context.lastStartedIntent?.getStringExtra("query"))
 
         val explicitResult = execute(
@@ -180,8 +196,12 @@ class SmartHomeActionsTest {
             context
         )
 
-        assertTrue(explicitResult.success)
-        assertEquals("Locking the garage door!", explicitResult.data)
+        assertHandOff(
+            explicitResult,
+            "I can't control smart locks directly. I opened a search for 'lock garage door'. " +
+                "Please lock it in your lock's app and check it's locked.",
+            falseClaim = "Locking"
+        )
         assertEquals("lock garage door", context.lastStartedIntent?.getStringExtra("query"))
     }
 
@@ -207,6 +227,15 @@ class SmartHomeActionsTest {
         assertNotNull(definition)
         assertTrue(definition!!.neverAutoApprove)
         assertEquals(ActionRisk.IRREVERSIBLE, ActionSchema.riskForAction("LOCK_DOOR"))
+    }
+
+    private fun assertHandOff(result: ActionResult, expectedMessage: String, falseClaim: String) {
+        assertTrue(result is ActionResult.UserActionRequired)
+        assertFalse(result.success)
+        val message = result.error.orEmpty()
+        assertFalse(message.contains(falseClaim, ignoreCase = true))
+        assertEquals(expectedMessage, message)
+        assertTrue(isUserFacingStepError(message))
     }
 
     private suspend fun execute(
