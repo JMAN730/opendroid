@@ -7,12 +7,31 @@ import com.opendroid.ai.data.models.PlanStep
 /**
  * Pure decision logic for Auto mode (upstream issue 18 spec, YOLO semantics
  * revised per #52 discussion). Mixed plans are all-or-nothing in AUTO: a plan
- * auto-runs only when EVERY step's action is granted and none is
- * neverAutoApprove. YOLO is all-in by owner decision — the user opted out of
- * every approval gate, including the neverAutoApprove guard. No mid-plan pause
- * states — a blocked plan falls back to the normal PlanProposed gate whole.
+ * auto-runs only when EVERY step's action is granted, none is
+ * neverAutoApprove, and none is a generic UI primitive. YOLO is all-in by
+ * owner decision — the user opted out of every approval gate, including the
+ * neverAutoApprove guard. No mid-plan pause states — a blocked plan falls
+ * back to the normal PlanProposed gate whole.
  */
 object AutoApprovalPolicy {
+
+    /**
+     * Accessibility taps, types, scrolls, and Enter. A grant would let AUTO
+     * act in whatever app is in front, including Pay/Order/Send, around
+     * neverAutoApprove. AUTO always asks; a stored grant is ignored.
+     */
+    private val GENERIC_UI_ACTIONS = setOf(
+        "CLICK_TEXT",
+        "CLICK_ID",
+        "TYPE_TEXT",
+        "TYPE_ID",
+        "SCROLL",
+        "CLICK_COORDINATES",
+        "PRESS_ENTER"
+    )
+
+    private fun blocksAutoRun(action: String): Boolean =
+        ActionSchema.isNeverAutoApprove(action) || action in GENERIC_UI_ACTIONS
 
     /**
      * [userText] is the request the plan answers. In AUTO, a conditional request
@@ -27,7 +46,7 @@ object AutoApprovalPolicy {
             .flatMap {
                 step -> listOfNotNull(step.action.takeIf { it.isNotBlank() }, step.fallback.takeIf { it.isNotBlank() })
             }
-            .none { ActionSchema.isNeverAutoApprove(it) || it !in granted } &&
+            .none { blocksAutoRun(it) || it !in granted } &&
             !(IntentClassifier.hasConditionalMarker(userText) && actsBeforeChecking(plan.steps))
     }
 
@@ -50,9 +69,11 @@ object AutoApprovalPolicy {
             listOfNotNull(step.action.takeIf { it.isNotBlank() }, step.fallback.takeIf { it.isNotBlank() })
         }
             .distinct()
-            .filter { it !in granted || ActionSchema.isNeverAutoApprove(it) }
+            .filter { it !in granted || blocksAutoRun(it) }
 
-    /** Only known, non-neverAutoApprove actions may ever be granted. */
+    /** Only known actions that are neither neverAutoApprove nor generic UI primitives may be granted. */
     fun isGrantable(actionName: String): Boolean =
-        ActionSchema.ALL_ACTIONS.any { it.name == actionName } && !ActionSchema.isNeverAutoApprove(actionName)
+        ActionSchema.ALL_ACTIONS.any { it.name == actionName } &&
+            !ActionSchema.isNeverAutoApprove(actionName) &&
+            actionName !in GENERIC_UI_ACTIONS
 }

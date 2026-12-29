@@ -73,6 +73,47 @@ class AutoApprovalPolicyTest {
     }
 
     @Test
+    fun `generic UI primitives are not grantable`() {
+        listOf(
+            "CLICK_TEXT", "CLICK_ID", "TYPE_TEXT", "TYPE_ID",
+            "SCROLL", "CLICK_COORDINATES", "PRESS_ENTER"
+        ).forEach { action ->
+            assertFalse(action, AutoApprovalPolicy.isGrantable(action))
+        }
+    }
+
+    @Test
+    fun `GET_WEATHER remains grantable`() {
+        assertTrue(AutoApprovalPolicy.isGrantable("GET_WEATHER"))
+    }
+
+    @Test
+    fun `AUTO with UI actions granted still does not auto-approve a tap or type plan`() {
+        val uiGranted = granted + setOf(
+            "OPEN_APP", "CLICK_TEXT", "CLICK_ID", "TYPE_TEXT", "TYPE_ID",
+            "SCROLL", "CLICK_COORDINATES", "PRESS_ENTER"
+        )
+        val tapPlan = plan("OPEN_APP", "CLICK_TEXT")
+        assertFalse(AutoApprovalPolicy.shouldAutoApprove(AutoMode.AUTO, uiGranted, tapPlan))
+        assertEquals(listOf("CLICK_TEXT"), AutoApprovalPolicy.blockedActions(uiGranted, tapPlan.steps))
+
+        val typePlan = plan("TYPE_TEXT", "PRESS_ENTER")
+        assertFalse(AutoApprovalPolicy.shouldAutoApprove(AutoMode.AUTO, uiGranted, typePlan))
+        assertEquals(
+            listOf("TYPE_TEXT", "PRESS_ENTER"),
+            AutoApprovalPolicy.blockedActions(uiGranted, typePlan.steps)
+        )
+
+        listOf("CLICK_ID", "TYPE_ID", "SCROLL", "CLICK_COORDINATES").forEach { action ->
+            assertFalse(
+                action,
+                AutoApprovalPolicy.shouldAutoApprove(AutoMode.AUTO, uiGranted, plan(action))
+            )
+            assertEquals(listOf(action), AutoApprovalPolicy.blockedActions(uiGranted, plan(action).steps))
+        }
+    }
+
+    @Test
     fun `AUTO blocks when primary is granted but fallback is not`() {
         val steps = listOf(step("s0", "WEB_SEARCH", fallback = "SEND_SMS"))
         val p = Plan("p1", "test", "1m", 1, steps)
