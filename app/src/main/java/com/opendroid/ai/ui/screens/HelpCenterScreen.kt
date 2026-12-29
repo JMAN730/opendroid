@@ -110,7 +110,7 @@ fun HelpCenterScreen(
             item {
                 PolicySection(
                     title = "VOICE COMMANDS",
-                    content = "OpenDroid listens for the wake word \"Hey OpenDroid\" when the app is running.\n\n" +
+                    content = "Wake-word listening is off until you turn on \"Listen for the wake word\" in Settings. When it is on, OpenDroid listens for \"OpenDroid\" using on-device speech recognition.\n\n" +
                             "Examples of what you can say:\n\n" +
                             "• \"Send a WhatsApp message to Mom saying I'll be late\"\n" +
                             "• \"Set an alarm for 7 AM tomorrow\"\n" +

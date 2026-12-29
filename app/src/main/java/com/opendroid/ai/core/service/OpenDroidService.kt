@@ -18,6 +18,7 @@ import com.opendroid.ai.core.voice.VoiceApprovalIntent
 import com.opendroid.ai.core.voice.PendingApprovalListen
 import com.opendroid.ai.core.voice.VoiceApprovalParser
 import com.opendroid.ai.core.voice.WakeWordDetector
+import com.opendroid.ai.core.voice.shouldListenForWakeWord
 import com.opendroid.ai.data.models.Plan
 import com.opendroid.ai.data.repository.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -47,7 +48,7 @@ class OpenDroidService : Service() {
     private lateinit var textToSpeechEngine: TextToSpeechEngine
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private var showFloatingButton = false
+    private var wakeWordEnabled = false
     private val pendingApprovalListen = PendingApprovalListen()
     private val approvalListenGate = ApprovalListenGate()
     private var foregroundStarted = false
@@ -111,14 +112,15 @@ class OpenDroidService : Service() {
 
         mcpServer.start()
 
-        // Monitor floating button config to start/stop wake word detection dynamically
         serviceScope.launch {
             settingsRepository.llmConfig.collectLatest { config ->
-                showFloatingButton = config.showFloatingButton
-                if (showFloatingButton) {
-                    wakeWordDetector.stopListening()
-                } else {
+                wakeWordEnabled = shouldListenForWakeWord(config)
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                manager.notify(NOTIFICATION_ID, createNotification())
+                if (wakeWordEnabled) {
                     startWakeWordDetection()
+                } else {
+                    wakeWordDetector.stopListening()
                 }
             }
         }
@@ -137,7 +139,7 @@ class OpenDroidService : Service() {
                     // Armed with the prompt's own id before it is queued, so only the
                     // prompt finishing opens the mic, never an earlier utterance.
                     val promptId = UUID.randomUUID().toString()
-                    if (!showFloatingButton) {
+                    if (wakeWordEnabled) {
                         pendingApprovalListen.arm(state.plan.planId)
                         approvalListenGate.armFor(promptId)
                     } else {
@@ -183,8 +185,7 @@ class OpenDroidService : Service() {
         speechRecognitionEngine.startListening(
             onResult = { query ->
                 agentLoop.processQuery(query, this)
-                // Resume wake word detection only if floating button is disabled
-                if (!showFloatingButton) {
+                if (wakeWordEnabled) {
                     wakeWordDetector.startListening {
                         textToSpeechEngine.speak("OpenDroid online.")
                         startListeningForQuery()
@@ -195,8 +196,7 @@ class OpenDroidService : Service() {
             },
             onError = { _ ->
                 agentLoop.setAgentState(AgentState.Idle)
-                // Resume wake word detection only if floating button is disabled
-                if (!showFloatingButton) {
+                if (wakeWordEnabled) {
                     wakeWordDetector.startListening {
                         textToSpeechEngine.speak("OpenDroid online.")
                         startListeningForQuery()
@@ -221,10 +221,10 @@ class OpenDroidService : Service() {
                     VoiceApprovalIntent.REJECT -> agentLoop.rejectProposedPlan()
                     VoiceApprovalIntent.NONE -> Unit
                 }
-                if (!showFloatingButton) startWakeWordDetection()
+                if (wakeWordEnabled) startWakeWordDetection()
             },
             onError = { _ ->
-                if (!showFloatingButton) startWakeWordDetection()
+                if (wakeWordEnabled) startWakeWordDetection()
             }
         )
     }
@@ -267,7 +267,10 @@ class OpenDroidService : Service() {
     private fun createNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("OpenDroid Active")
-            .setContentText("Listening for wake word 'OpenDroid'")
+            .setContentText(
+                if (wakeWordEnabled) "Listening for wake word 'OpenDroid'"
+                else "OpenDroid is running"
+            )
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)

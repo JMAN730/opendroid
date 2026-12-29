@@ -53,6 +53,9 @@ data class LLMConfig(
     val copilotUrl: String = "",
     val multiAgentModeEnabled: Boolean = false,
     val showFloatingButton: Boolean = true,
+    // Off by default: continuous wake-word listening must not start until the
+    // user opts in. Turning the floating button off is not that opt-in.
+    val wakeWordEnabled: Boolean = false,
     // Off by default: accessibility must not start logging app opens until the
     // user opts in on the Routines screen.
     val habitLearningEnabled: Boolean = false,

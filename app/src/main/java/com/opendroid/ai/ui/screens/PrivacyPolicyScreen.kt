@@ -138,7 +138,7 @@ fun PrivacyPolicyScreen(
                 PolicySection(
                     title = "4. DEVICE PERMISSIONS",
                     content = "OpenDroid requests the following permissions to function:\n\n" +
-                            "• Microphone — For voice command input\n" +
+                            "• Microphone — For voice command input. Continuous wake-word listening is a separate opt-in and is off by default\n" +
                             "• Accessibility Service — For automating app interactions (WhatsApp, etc.). Habit learning is a separate opt-in and is off by default\n" +
                             "• Contacts — For resolving contact names to phone numbers\n" +
                             "• Phone — For placing calls\n" +
