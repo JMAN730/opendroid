@@ -69,7 +69,7 @@ import androidx.room.TypeConverters
         SocialAutomationRuleEntity::class,
         SocialAuditLogEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -492,6 +492,29 @@ abstract class OpenDroidDatabase : RoomDatabase() {
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_social_audit_logs_actor ON social_audit_logs(actor)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_social_audit_logs_platform ON social_audit_logs(platform)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_social_audit_logs_action ON social_audit_logs(action)")
+            }
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // The composite index still serves queries on sessionId alone.
+                database.execSQL("DROP INDEX IF EXISTS index_conversations_sessionId")
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_conversations_sessionId_timestamp " +
+                        "ON conversations(sessionId, timestamp)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_notifications_timestamp " +
+                        "ON notifications(timestamp)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_notifications_packageName_contactName_timestamp " +
+                        "ON notifications(packageName, contactName, timestamp)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_task_history_planId_timestamp " +
+                        "ON task_history(planId, timestamp)"
+                )
             }
         }
     }

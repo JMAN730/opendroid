@@ -1,9 +1,16 @@
 package com.opendroid.ai.data.db.entities
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "notifications")
+@Entity(
+    tableName = "notifications",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["packageName", "contactName", "timestamp"])
+    ]
+)
 data class NotificationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val packageName: String,

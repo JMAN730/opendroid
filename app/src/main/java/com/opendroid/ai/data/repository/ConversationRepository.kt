@@ -84,9 +84,8 @@ class ConversationRepository @Inject constructor(
 
     /** Last [limit] messages of [sessionId], chronological order. */
     suspend fun getLastMessages(sessionId: String, limit: Int): List<ChatMessage> {
-        return conversationDao.getLastMessagesForSession(sessionId, limit).map { entity ->
-            entity.toChatMessage()
-        }.reversed()
+        return conversationDao.getLastMessagesForSession(sessionId, limit)
+            .asReversed().map { it.toChatMessage() }
     }
 
     /**

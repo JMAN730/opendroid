@@ -6,7 +6,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "conversations",
-    indices = [Index(value = ["sessionId"])]
+    indices = [Index(value = ["sessionId", "timestamp"])]
 )
 data class ConversationEntity(
     @PrimaryKey val id: String,
