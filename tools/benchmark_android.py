@@ -1,22 +1,27 @@
 """Measure cold process launches on an empty, disposable Android emulator."""
 
+import argparse
+from contextlib import closing
 import json
 from pathlib import Path
 import re
+import sqlite3
 from statistics import median
 import subprocess
-import sys
+from tempfile import TemporaryDirectory
 import time
 from uuid import uuid4
 
 PACKAGE = "com.opendroid.aiagent"
 COMPONENT = PACKAGE + "/com.opendroid.ai.MainActivity"
 RESULTS = Path("runtime-results.json")
+HISTORY_SIZE = 12_000
+SCHEMA = Path(__file__).resolve().parents[1] / "app/schemas/com.opendroid.ai.data.db.OpenDroidDatabase/11.json"
 
 
 def adb(*args, stdin=None):
     return subprocess.run(
-        ["adb", "-e", *args], input=stdin, text=True, capture_output=True,
+        ["adb", "-e", *args], input=stdin, text=not isinstance(stdin, bytes), capture_output=True,
         check=True, timeout=120
     ).stdout.strip()
 
@@ -47,7 +52,45 @@ def memory_summary(output):
         match = re.search(r"^\s*" + name + r":\s+(\d+)", output, re.MULTILINE)
         if match:
             values[name.lower().replace(" ", "_") + "_kib"] = int(match[1])
+    # PSS and RSS columns differ by API. The last three columns of each detailed
+    # heap row are heap size, allocated and free, in KiB.
+    for name, key in (("Dalvik Heap", "managed"), ("Native Heap", "native")):
+        match = re.search(r"^\s*" + name + r"\s+([0-9 ]+)$", output, re.MULTILINE)
+        if match:
+            fields = match[1].split()
+            if len(fields) >= 7:
+                values[key + "_allocated_kib"] = int(fields[-2])
     return values
+
+
+def synthetic_history():
+    """Build a synthetic Room fixture at the common pre-optimization version."""
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))["database"]
+    with TemporaryDirectory() as temp:
+        path = Path(temp) / "history.db"
+        with closing(sqlite3.connect(path)) as db:
+            for table in schema["entities"]:
+                for item in [table, *table.get("indices", [])]:
+                    db.execute(item["createSql"].replace("${TABLE_NAME}", table["tableName"]))
+            for statement in schema["setupQueries"]:
+                db.execute(statement)
+            db.execute("PRAGMA user_version = 11")
+            db.executemany(
+                "INSERT INTO chat_sessions (id,title,createdAt,updatedAt,isCurrent) VALUES (?,?,?,?,?)",
+                ((f"session-{i:08}", f"Synthetic project discussion {i:08}", i, i, i == HISTORY_SIZE)
+                 for i in range(1, HISTORY_SIZE + 1)),
+            )
+            db.commit()
+        return path.read_bytes()
+
+
+def install_history(fixture):
+    # Only used after a clean install and before the first app launch. No device DB is read.
+    path = "databases/opendroid_database"
+    size = adb("shell", "-T", f"run-as {PACKAGE} sh -c 'mkdir -p databases && "
+               f"test ! -e {path} && cat > {path} && wc -c < {path}'", stdin=fixture)
+    if size != str(len(fixture)).encode("ascii"):
+        raise RuntimeError("Could not install the synthetic history")
 
 
 def launch():
@@ -109,18 +152,28 @@ def require_empty_emulator():
         raise SystemExit("Requires one fresh emulator without OpenDroid installed")
 
 
-def main(apks):
+def main(apks, *, history=False, reverse=False):
     if len(apks) != 2 or any(not Path(apk).is_file() for apk in apks):
         raise SystemExit("Supply baseline and candidate APKs")
     require_empty_emulator()
-    results = {"api": shell("getprop ro.build.version.sdk")}
+    api = shell("getprop ro.build.version.sdk")
+    results = {"api": api, "sessions_seeded": HISTORY_SIZE if history else 0,
+               "candidate_first": reverse}
+    fixture = synthetic_history() if history else None
+    if int(api) >= 36:
+        # Early boot on the hosted Google APIs image strongly changes ART heap behavior.
+        time.sleep(max(0, 180 - float(shell("cat /proc/uptime").split()[0])))
     # Reverse the second pair to balance a gradual change in emulator speed.
     pair = list(zip(("base", "candidate"), apks))
+    if reverse:
+        pair.reverse()
     for label, apk in pair + pair[::-1]:
         # Only uninstall our own test installation, never an existing user's copy.
         if "Success" not in adb("install", apk):
             raise RuntimeError("APK installation failed")
         try:
+            if fixture is not None:
+                install_history(fixture)
             # No profile, permissions, accounts or service credentials are required.
             prefs = "shared_prefs/opendroid_app_settings.xml"
             adb("shell", f"run-as {PACKAGE} sh -c 'mkdir -p shared_prefs && cat > {prefs}'",
@@ -140,4 +193,9 @@ def main(apks):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apks", nargs=2, metavar="APK")
+    parser.add_argument("--history", action="store_true", help="Seed 12,000 synthetic chat sessions")
+    parser.add_argument("--reverse", action="store_true", help="Put the candidate in the outer blocks")
+    args = parser.parse_args()
+    main(args.apks, history=args.history, reverse=args.reverse)

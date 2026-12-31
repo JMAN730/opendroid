@@ -31,6 +31,15 @@ The accessibility overlay animates only when it draws a glow (thinking, listenin
 or speaking). Its visibility follows one preference. The shared logo decodes at
 512 × 341 pixels on every density, with each view controlling the display size.
 
+The chat screen shares one active session ID between the transcript, error cards
+and task indicators. Opening the picker subscribes to all session titles. Closing
+it cancels that subscription. The picker composes only a window of rows for lists
+over eight chats. The transcript releases its cached list after five
+seconds without readers. Message and picker conversions run off the main thread.
+Agent planning, fact extraction and provider selection resolve on first use.
+Cloud-only startup skips the initial engine release. Leaving on-device mode
+and memory-pressure notifications still release the engine.
+
 ## On-device output accounting
 
 Previously each delta copied and rescanned the entire accumulated reply. Both paths now
@@ -69,10 +78,11 @@ the independent database benchmarks.
 ## Emulator comparison
 
 The Android runtime benchmark workflow compares two debug builds on the same fresh
-API 26 or 36 emulator. PR runs use the base commit as the reference. The workflow
-runs for changes to this document, the benchmark script, tests or workflow.
-A manual run compares the selected
-ref against the default branch.
+API 26 or 36 emulator. Both APIs compare with the PR base. Two additional API 36
+jobs compare with the previous PR head on a follow-up push, falling back to
+the PR base when there is no previous head. Manual runs use the default branch.
+Check both Git hashes in the build log. The workflow runs for changes to this
+document, the benchmark script, tests or workflow.
 
 To run locally, boot one **disposable** Android emulator without OpenDroid installed,
 disable system animations to match CI and put adb on PATH. Use two trusted debug
@@ -82,13 +92,21 @@ APKs built with the same SDK and build options. Run from a scratch directory.
 python3 /path/to/tools/benchmark_android.py /path/to/baseline.apk /path/to/candidate.apk
 ```
 
-The harness runs four blocks in base, candidate, candidate, base order to balance
-gradual emulator warmup. Each block starts with a fresh install, seeds only the debug
-onboarding flag, warms it once and performs three process-cold launches. Compare
+API 36 waits for at least 180 seconds of emulator uptime to limit early boot
+effects. The harness runs four blocks in base, candidate, candidate, base order.
+The previous-head empty-chat job uses `--reverse` to invert that order. Each
+block starts with a fresh install, sets the debug onboarding flag, warms the app
+once and performs three process-cold launches. Compare
 the median of six launches per build. It checks that the chat screen appears
 without entering personal data or granting microphone or accessibility access.
 It removes each test installation after sampling and writes runtime-results.json.
-The report contains only numbers and API version, never the UI hierarchy.
+The report contains only metrics and workload metadata, never the UI hierarchy.
+
+Use `--history` to seed 12,000 synthetic session titles with one current chat
+and no messages. The harness builds a new Room 11 database from the exported
+schema and transfers it before first launch, refusing an existing database.
+The warmup includes the upgrade. This isolates the cost of inactive chats
+with the picker closed. It does not measure opening the menu or a long transcript.
 
 - First frame is Activity Manager TotalTime. It can include splash rendering.
 - Frame span is the interval from the first intended vsync to the last completed
@@ -96,7 +114,10 @@ The report contains only numbers and API version, never the UI hierarchy.
   This interval overlaps first-frame time. It does not measure input readiness.
 - Idle frames are the change in rendered frame count over three seconds.
 - PSS is proportional set size in KiB from dumpsys meminfo. Shared pages, JIT
-  compilation, host pressure and run order affect this value.
+  compilation, host pressure and run order affect this value. Compare both
+  installation blocks before attributing a difference to the build. Managed
+  and native allocation columns, when present, are separate heap counters in
+  KiB. They are not additive with PSS or evidence of a leak on their own.
 
 The agent and MCP server resolve the same singleton action registry on first use.
 Registration now fills the destination map directly, preserving group order.

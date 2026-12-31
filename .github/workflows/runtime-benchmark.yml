@@ -23,14 +23,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 36]
+        include:
+          - api: 26
+            workload: empty
+            reference: base
+          - api: 36
+            workload: empty
+            reference: base
+          - api: 36
+            workload: empty
+            reference: previous
+            flags: --reverse
+          - api: 36
+            workload: history
+            reference: previous
+            flags: --history
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          ref: ${{ (matrix.reference == 'previous' && github.event.before) || github.event.pull_request.base.sha || github.event.repository.default_branch }}
           path: baseline
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -56,9 +70,9 @@ jobs:
           target: ${{ matrix.api >= 30 && 'google_apis' || 'default' }}
           arch: x86_64
           disable-animations: true
-          script: python3 -u tools/benchmark_android.py baseline/app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/app-debug.apk
+          script: python3 -u tools/benchmark_android.py ${{ matrix.flags }} baseline/app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: runtime-api-${{ matrix.api }}
+          name: runtime-api-${{ matrix.api }}-${{ matrix.reference }}-${{ matrix.workload }}
           path: runtime-results.json
           retention-days: 14
