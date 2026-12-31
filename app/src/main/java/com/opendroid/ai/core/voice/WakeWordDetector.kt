@@ -8,7 +8,35 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
 
+/** Silence ends a healthy recognition session. Only repeated service failures need backoff. */
+internal class WakeWordRetry {
+    private var nextDelayMs = NORMAL_DELAY_MS
+
+    fun reset() {
+        nextDelayMs = NORMAL_DELAY_MS
+    }
+
+    fun delayAfter(error: Int? = null): Long {
+        if (error == null || error == SpeechRecognizer.ERROR_NO_MATCH ||
+            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+        ) {
+            reset()
+            return NORMAL_DELAY_MS
+        }
+        val delay = nextDelayMs
+        nextDelayMs = (delay * 2).coerceAtMost(MAX_DELAY_MS)
+        return delay
+    }
+
+    private companion object {
+        const val NORMAL_DELAY_MS = 1_000L
+        const val MAX_DELAY_MS = 30_000L
+    }
+}
+
 class WakeWordDetector(private val context: Context) {
+
+    private val retry = WakeWordRetry()
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var onWakeWordDetectedCallback: (() -> Unit)? = null
@@ -22,6 +50,7 @@ class WakeWordDetector(private val context: Context) {
     fun startListening(onWakeWordDetected: () -> Unit) {
         if (isListening) return
         this.onWakeWordDetectedCallback = onWakeWordDetected
+        retry.reset()
         isListening = true
         startSpeechListening()
     }
@@ -62,7 +91,8 @@ class WakeWordDetector(private val context: Context) {
             return
         }
 
-        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+        val recognizer = speechRecognizer ?: return
+        recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -70,10 +100,11 @@ class WakeWordDetector(private val context: Context) {
             override fun onEndOfSpeech() {}
 
             override fun onError(error: Int) {
-                scheduleRestart()
+                if (recognizer === speechRecognizer) scheduleRestart(error)
             }
 
             override fun onResults(results: Bundle?) {
+                if (recognizer !== speechRecognizer) return
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 if (matches != null) {
                     for (match in matches) {
@@ -87,6 +118,7 @@ class WakeWordDetector(private val context: Context) {
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (recognizer !== speechRecognizer) return
                 val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 if (matches != null) {
                     for (match in matches) {
@@ -102,9 +134,9 @@ class WakeWordDetector(private val context: Context) {
         })
 
         try {
-            speechRecognizer?.startListening(wakeWordRecognizerIntent())
+            recognizer.startListening(wakeWordRecognizerIntent())
         } catch (e: Exception) {
-            scheduleRestart()
+            scheduleRestart(SpeechRecognizer.ERROR_CLIENT)
         }
     }
 
@@ -112,21 +144,23 @@ class WakeWordDetector(private val context: Context) {
         onWakeWordDetectedCallback?.invoke()
     }
 
-    private fun scheduleRestart() {
+    private fun scheduleRestart(error: Int? = null) {
         handler.removeCallbacks(restartRunnable)
         if (isListening) {
-            handler.postDelayed(restartRunnable, 1000)
+            handler.postDelayed(restartRunnable, retry.delayAfter(error))
         }
     }
 
     private fun cleanupRecognizer() {
-        try {
-            speechRecognizer?.stopListening()
-        } catch (e: Exception) {}
-        try {
-            speechRecognizer?.destroy()
-        } catch (e: Exception) {}
+        val previous = speechRecognizer ?: return
+        // Invalidate callbacks before stopListening can synchronously report a final result.
         speechRecognizer = null
+        try {
+            previous.stopListening()
+        } catch (e: Exception) {}
+        try {
+            previous.destroy()
+        } catch (e: Exception) {}
     }
 
     fun stopListening() {

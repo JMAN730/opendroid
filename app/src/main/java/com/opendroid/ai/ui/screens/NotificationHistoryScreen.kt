@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.data.db.dao.NotificationDao
 import com.opendroid.ai.data.db.dao.NotificationHistoryStats
 import com.opendroid.ai.data.db.entities.NotificationEntity
@@ -43,9 +44,9 @@ fun NotificationHistoryScreen(
             autoRepliedOnly = selectedFilter == "REPLIED",
             limit = HISTORY_LIMIT
         )
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val stats by remember { notificationDao.getNotificationHistoryStatsFlow() }
-        .collectAsState(initial = NotificationHistoryStats(total = 0, messages = 0, replied = 0))
+        .collectAsStateWithLifecycle(initialValue = NotificationHistoryStats(total = 0, messages = 0, replied = 0))
 
     val totalCount = stats.total
     val repliedCount = stats.replied

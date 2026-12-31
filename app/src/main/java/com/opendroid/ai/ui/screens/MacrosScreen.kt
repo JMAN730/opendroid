@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.data.models.Macro
 import com.opendroid.ai.data.models.PlanStep
 import com.opendroid.ai.data.models.StepStatus
@@ -38,7 +39,7 @@ fun MacrosScreen(
     modifier: Modifier = Modifier,
     onNavigateToRoutines: () -> Unit = {}
 ) {
-    val macros by viewModel.macros.collectAsState()
+    val macros by viewModel.macros.collectAsStateWithLifecycle()
     
     var isAddingMacro by remember { mutableStateOf(false) }
     var newMacroName by remember { mutableStateOf("") }

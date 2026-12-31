@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -20,6 +21,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PromptBudgetCollectCappedTest {
+
+    @Test
+    fun `stream and complete stop at the same chunk as a full recount across arbitrary splits`() = runBlocking {
+        val sample = "abc1d234xy!9 北京 🐝3 a?4\n\t0#9 é!"
+        for (size in 1..sample.length) {
+            val chunks = sample.chunked(size).flatMap { listOf("", it) }
+            for (cap in 1..PromptBudget.estimateTokens(sample) + 1) {
+                val expected = mutableListOf<String>()
+                for (chunk in chunks) {
+                    expected += chunk
+                    if (PromptBudget.estimateTokens(expected.joinToString("")) >= cap) break
+                }
+                val streamed = mutableListOf<String>()
+                PromptBudget.streamCapped(chunks.asFlow(), cap) { streamed += it }
+                assertEquals(expected, streamed)
+                assertEquals(expected.joinToString(""), PromptBudget.collectCapped(chunks.asFlow(), cap) {})
+            }
+        }
+    }
 
     @Test
     fun `stops the upstream once the output reaches the cap`() = runBlocking {

@@ -13,6 +13,10 @@ import com.opendroid.ai.core.security.CredentialStoreResult
 import com.opendroid.ai.core.security.ProviderCredentialId
 import com.opendroid.ai.core.security.ProviderCredentialRecoveryState
 import com.opendroid.ai.core.security.ProviderCredentialStore
+import com.opendroid.ai.core.voice.shouldListenForWakeWord
+import com.opendroid.ai.data.models.AutoMode
+import com.opendroid.ai.data.models.effectiveGrantedActions
+import com.opendroid.ai.data.models.resolvedAutoMode
 import com.opendroid.ai.data.models.AutoReplyConfig
 import com.opendroid.ai.data.models.LLMConfig
 import java.io.IOException
@@ -23,6 +27,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -41,6 +46,11 @@ sealed interface ProviderCredentialPersistenceState {
     data object StorageUnavailable : ProviderCredentialPersistenceState
     data object CredentialsMustBeReentered : ProviderCredentialPersistenceState
 }
+
+internal data class ChatPreferences(
+    val mode: AutoMode = AutoMode.OFF,
+    val grantedActions: Set<String> = emptySet()
+)
 
 @Singleton
 class SettingsRepository internal constructor(
@@ -281,6 +291,22 @@ class SettingsRepository internal constructor(
     private val autoReplyCustomPromptKey = stringPreferencesKey("auto_reply_custom_prompt")
     private val autoReplyCustomReplyKey = stringPreferencesKey("auto_reply_custom_reply")
     private val autoReplyMaxPerHourKey = intPreferencesKey("auto_reply_max_per_hour")
+
+    // Project only the requested fields on IO. Never expose legacy JSON credentials or
+    // open the credential store for UI and service observers that need only preferences.
+    private fun <T> preference(select: (LLMConfig) -> T): Flow<T> = dataStore.data
+        .map { it[llmConfigKey] }
+        .distinctUntilChanged()
+        .map { select(decodeConfig(it)) }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
+
+    internal val darkMode = preference { it.isDarkMode }
+    internal val activeProvider = preference { it.activeProvider }
+    internal val wakeWordEnabled = preference(::shouldListenForWakeWord)
+    internal val chatPreferences = preference {
+        ChatPreferences(it.resolvedAutoMode(), it.effectiveGrantedActions().keys)
+    }
 
     val llmConfig: Flow<LLMConfig> = dataStore.data
         .map { preferences -> mergeSecretsForRead(decodeConfig(preferences[llmConfigKey])) }

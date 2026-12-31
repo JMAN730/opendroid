@@ -12,10 +12,11 @@ import com.opendroid.ai.data.models.Plan
 import com.opendroid.ai.data.repository.ConversationRepository
 import com.opendroid.ai.data.repository.MemoryRepository
 import com.opendroid.ai.core.memory.graph.KnowledgeCategory
-import com.opendroid.ai.core.memory.graph.KnowledgeNode
 import com.opendroid.ai.core.memory.graph.MemoryTier
-import com.opendroid.ai.core.memory.graph.PersonalKnowledgeGraph
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -33,14 +34,18 @@ class MemoryViewModel @Inject constructor(
     val workingMemory = memoryManager.workingMemory
     val personalGrowthEngine = memoryManager.personalGrowthEngine
 
-    val knowledgeGraph: StateFlow<PersonalKnowledgeGraph> = personalGrowthEngine.graphFlow
+    // Decode, sort and count once per graph update, off the UI thread.
+    internal val knowledgeList = personalGrowthEngine.graphFlow
+        .map { KnowledgeList(it.nodes.values) }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = PersonalKnowledgeGraph()
+            started = SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0),
+            initialValue = KnowledgeList(emptyList())
         )
 
     val memoriesList: StateFlow<List<Memory>> = memoryRepository.allMemories
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -50,6 +55,7 @@ class MemoryViewModel @Inject constructor(
     val activePlan: StateFlow<Plan?> = planManager.currentPlan
 
     val conversationHistory: StateFlow<List<ChatMessage>> = conversationRepository.conversations
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -64,6 +70,7 @@ class MemoryViewModel @Inject constructor(
         )
 
     val macrosList: StateFlow<List<Macro>> = memoryRepository.allMacros
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),

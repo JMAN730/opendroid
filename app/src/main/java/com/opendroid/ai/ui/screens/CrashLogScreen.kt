@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.core.crash.CrashLogRecord
 import com.opendroid.ai.ui.theme.AppTheme
 import com.opendroid.ai.ui.theme.OpenDroidColors
@@ -46,7 +47,7 @@ fun CrashLogScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val crashes by viewModel.crashes.collectAsState()
+    val crashes by viewModel.crashes.collectAsStateWithLifecycle()
     var expandedId by remember { mutableStateOf<Long?>(null) }
     var showClearConfirmation by remember { mutableStateOf(false) }
 

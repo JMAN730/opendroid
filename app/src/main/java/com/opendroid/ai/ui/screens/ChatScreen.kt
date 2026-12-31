@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,10 +35,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.core.agent.AgentState
 import com.opendroid.ai.core.agent.AutoApprovalPolicy
 import com.opendroid.ai.core.agent.ChatErrorPrimaryAction
@@ -56,8 +61,6 @@ import com.opendroid.ai.core.agent.title
 import com.opendroid.ai.core.voice.SpeechRecognitionEngine
 import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.ChatMessage
-import com.opendroid.ai.data.models.effectiveGrantedActions
-import com.opendroid.ai.data.models.resolvedAutoMode
 import com.opendroid.ai.data.repository.ChatSession
 import com.opendroid.ai.ui.components.ContactPickerCard
 import com.opendroid.ai.ui.theme.*
@@ -67,7 +70,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,19 +80,19 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val history by viewModel.conversationHistory.collectAsState()
+    val history by viewModel.conversationHistory.collectAsStateWithLifecycle()
     // Scoped to whichever chat is on screen right now - a task that's actually running
     // in a DIFFERENT chat (safe since the pinned-session fix: it keeps writing there,
     // not wherever the user has navigated to) must never be displayed as if it were
     // happening here. See ChatViewModel.visibleAgentState.
-    val visibleAgentState by viewModel.visibleAgentState.collectAsState()
-    val chatError by viewModel.chatError.collectAsState()
+    val visibleAgentState by viewModel.visibleAgentState.collectAsStateWithLifecycle()
+    val chatError by viewModel.chatError.collectAsStateWithLifecycle()
     // Id of whichever chat (if any) has a task actively running, regardless of which
     // chat is currently displayed - drives the chat-picker's "still running" indicator.
-    val runningSessionId by viewModel.runningSessionId.collectAsState()
-    val sessions by viewModel.sessions.collectAsState()
-    val llmConfig by viewModel.llmConfig.collectAsState()
-    val currentSessionId = sessions.firstOrNull { it.isCurrent }?.id
+    val runningSessionId by viewModel.runningSessionId.collectAsStateWithLifecycle()
+    val sessions by viewModel.sessions.collectAsStateWithLifecycle()
+    val chatPreferences by viewModel.chatPreferences.collectAsStateWithLifecycle()
+    val currentSessionId = remember(sessions) { sessions.firstOrNull { it.isCurrent }?.id }
     val runningElsewhere = runningSessionId != null && runningSessionId != currentSessionId
 
     val listState = rememberLazyListState()
@@ -214,7 +216,7 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    val autoMode = llmConfig.resolvedAutoMode()
+                    val autoMode = chatPreferences.mode
                     val chipColor = when (autoMode) {
                         AutoMode.OFF -> TextSecondary
                         AutoMode.AUTO -> TextPrimary
@@ -374,7 +376,7 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp)
                 ) {
-                    items(history) { msg ->
+                    items(history, key = { "message-${it.id}" }) { msg ->
                         ChatBubble(
                             message = msg,
                             viewModel = viewModel,
@@ -430,9 +432,9 @@ fun ChatScreen(
                 // user could approve/reject the wrong chat's plan without realizing it.
                 if (visibleAgentState is AgentState.PlanProposed) {
                     val proposedPlan = (visibleAgentState as AgentState.PlanProposed).plan
-                    val blocked = if (llmConfig.resolvedAutoMode() == AutoMode.AUTO) {
+                    val blocked = if (chatPreferences.mode == AutoMode.AUTO) {
                         AutoApprovalPolicy.blockedActions(
-                            llmConfig.effectiveGrantedActions().keys, proposedPlan.steps
+                            chatPreferences.grantedActions, proposedPlan.steps
                         )
                     } else emptyList()
                     ProposedPlanPrompt(
@@ -736,6 +738,7 @@ fun ChatBubble(
     context: android.content.Context? = null,
     onEditRequested: ((ChatMessage) -> Unit)? = null
 ) {
+    val locale = LocalConfiguration.current.locales[0]
     val isAgent = message.sender == ChatMessage.Sender.AGENT
     val alignment = if (isAgent) Alignment.Start else Alignment.End
     val bubbleColor = if (isAgent) {
@@ -749,15 +752,15 @@ fun ChatBubble(
         if (AppTheme.colors.isDark) Color(0xFF2E2E34) else Color(0xFFE2E8F0)
     }
     val textColor = TextPrimary
-    val timeFormat = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
 
     // If this is a contact picker message, render the ContactPickerCard instead
     if (isAgent && message.contactPickerData != null) {
-        val matches: List<Map<String, String>> = try {
-            Json { ignoreUnknownKeys = true }
-                .decodeFromString<List<Map<String, String>>>(message.contactPickerData)
-        } catch (_: Exception) {
-            emptyList()
+        val matches = remember(message.contactPickerData) {
+            try {
+                Json.decodeFromString<List<Map<String, String>>>(message.contactPickerData)
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
 
         if (matches.isNotEmpty()) {
@@ -766,7 +769,7 @@ fun ChatBubble(
 
             // Only the picker the agent is waiting on takes taps; older cards stay visible
             // but inert, so they cannot answer a newer picker or start a new query.
-            val pendingPickerId = viewModel?.pendingContactPickerMessageId?.collectAsState()?.value
+            val pendingPickerId = viewModel?.pendingContactPickerMessageId?.collectAsStateWithLifecycle()?.value
             ContactPickerCard(
                 query = query,
                 matches = matches,
@@ -818,7 +821,7 @@ fun ChatBubble(
                         "Gemma 4 (On-device)" -> "ON-DEVICE (AI CORE)"
                         "On-Device AI" -> "ON-DEVICE AI"
                         "LiteRT-LM (On-device)" -> "ON-DEVICE (LITERT)"
-                        else -> message.modelBadge.uppercase(Locale.getDefault())
+                        else -> message.modelBadge.uppercase(locale)
                     }
                     Text(
                         text = displayName,
@@ -858,7 +861,9 @@ fun ChatBubble(
                         )
                     }
                     Text(
-                        text = timeFormat.format(Date(message.timestamp)),
+                        text = remember(message.timestamp, locale) {
+                            SimpleDateFormat("h:mm a", locale).format(Date(message.timestamp))
+                        },
                         fontSize = 9.sp,
                         color = TextSecondary
                     )
@@ -904,9 +909,9 @@ fun ThinkingBubble() {
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(TextPrimary.copy(alpha = dot1)))
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(TextPrimary.copy(alpha = dot2)))
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(TextPrimary.copy(alpha = dot3)))
+                Box(modifier = Modifier.size(6.dp).clip(CircleShape).graphicsLayer { alpha = dot1 }.background(TextPrimary))
+                Box(modifier = Modifier.size(6.dp).clip(CircleShape).graphicsLayer { alpha = dot2 }.background(TextPrimary))
+                Box(modifier = Modifier.size(6.dp).clip(CircleShape).graphicsLayer { alpha = dot3 }.background(TextPrimary))
             }
         }
     }
@@ -1057,16 +1062,17 @@ fun FloatingOrb(
     agentState: AgentState,
     onClick: () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "orb")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
+    val pulse = if (isListening || agentState !is AgentState.Idle) {
+        rememberInfiniteTransition(label = "orb").animateFloat(
+            initialValue = 0.95f,
+            targetValue = 1.15f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1200, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse"
+        )
+    } else null
 
     val colorPulse by animateColorAsState(
         targetValue = when {
@@ -1080,12 +1086,13 @@ fun FloatingOrb(
         label = "color"
     )
 
-    val shadowSize = if (isListening || agentState !is AgentState.Idle) pulseScale else 1f
-
     Box(
         modifier = Modifier
             .size(56.dp)
-            .scale(shadowSize)
+            .graphicsLayer {
+                scaleX = pulse?.value ?: 1f
+                scaleY = scaleX
+            }
             .clip(CircleShape)
             .background(
                 Brush.radialGradient(
@@ -1154,16 +1161,24 @@ fun VoiceWaveform(text: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         verticalAlignment = Alignment.Top
     ) {
-        Row(
-            modifier = Modifier.width(60.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(modifier = Modifier.width(4.dp).height(heightScale1.dp).clip(CircleShape).background(AccentRed))
-            Box(modifier = Modifier.width(4.dp).height(heightScale2.dp).clip(CircleShape).background(AccentRed))
-            Box(modifier = Modifier.width(4.dp).height(heightScale3.dp).clip(CircleShape).background(AccentRed))
-            Box(modifier = Modifier.width(4.dp).height(heightScale2.dp).clip(CircleShape).background(AccentRed))
-            Box(modifier = Modifier.width(4.dp).height(heightScale1.dp).clip(CircleShape).background(AccentRed))
+        // Only draw changes per frame. Keep the transcript and its scroll bounds stationary.
+        val barColor = AccentRed
+        Canvas(Modifier.size(width = 60.dp, height = 40.dp)) {
+            fun bar(index: Int, height: Float) {
+                val width = 4.dp.toPx()
+                val pixels = height.dp.toPx()
+                drawRoundRect(
+                    color = barColor,
+                    topLeft = Offset(index * 8.dp.toPx(), (size.height - pixels) / 2),
+                    size = Size(width, pixels),
+                    cornerRadius = CornerRadius(width / 2)
+                )
+            }
+            bar(0, heightScale1)
+            bar(1, heightScale2)
+            bar(2, heightScale3)
+            bar(3, heightScale2)
+            bar(4, heightScale1)
         }
         Spacer(modifier = Modifier.width(8.dp))
         // No maxLines cap - long dictation wraps across multiple lines and the container

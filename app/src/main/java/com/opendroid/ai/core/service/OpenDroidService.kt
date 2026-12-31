@@ -22,7 +22,6 @@ import com.opendroid.ai.core.voice.WakeWordDetector
 import com.opendroid.ai.core.voice.isKeyguardLocked
 import com.opendroid.ai.core.voice.shouldAcceptSpokenApproval
 import com.opendroid.ai.core.voice.shouldAcceptVoiceCommand
-import com.opendroid.ai.core.voice.shouldListenForWakeWord
 import com.opendroid.ai.data.models.Plan
 import com.opendroid.ai.data.repository.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -117,8 +116,8 @@ class OpenDroidService : Service() {
         mcpServer.start()
 
         serviceScope.launch {
-            settingsRepository.llmConfig.collectLatest { config ->
-                wakeWordEnabled = shouldListenForWakeWord(config)
+            settingsRepository.wakeWordEnabled.collectLatest { enabled ->
+                wakeWordEnabled = enabled
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                 manager.notify(NOTIFICATION_ID, createNotification())
                 if (wakeWordEnabled) {

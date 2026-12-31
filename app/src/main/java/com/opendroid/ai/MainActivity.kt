@@ -7,7 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -35,11 +35,9 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val config by settingsRepository.llmConfig.collectAsState(
-                initial = com.opendroid.ai.data.models.LLMConfig()
-            )
+            val isDark by settingsRepository.darkMode.collectAsStateWithLifecycle(initialValue = true)
 
-            OpenDroidTheme(isDarkTheme = config.isDarkMode) {
+            OpenDroidTheme(isDarkTheme = isDark) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = AppTheme.colors.background

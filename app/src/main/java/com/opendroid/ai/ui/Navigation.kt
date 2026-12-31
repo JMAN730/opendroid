@@ -25,7 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -76,6 +76,15 @@ fun NavHostController.navigateAfterOnboarding() {
     }
 }
 
+// The decrypted profile decision gates navigation. The animation never holds up a ready route.
+@Composable
+internal fun StartupRoute(destination: StartDestination?, onReady: (StartDestination) -> Unit) {
+    SplashScreen()
+    LaunchedEffect(destination) {
+        if (destination != null) onReady(destination)
+    }
+}
+
 @Composable
 fun OpenDroidNavigation(
     navController: NavHostController = rememberNavController()
@@ -114,19 +123,8 @@ fun OpenDroidNavigation(
         composable(OpenDroidRoutes.SPLASH) {
             val startupViewModel: StartupViewModel = hiltViewModel()
             val startDestination by startupViewModel.startDestination.collectAsState()
-            var splashFinished by remember { mutableStateOf(false) }
-
-            SplashScreen(onNavigateNext = { splashFinished = true })
-
-            // The destination is decided off the main thread, so wait for both the animation and
-            // the decrypted profile check rather than guessing a route.
-            LaunchedEffect(splashFinished, startDestination) {
-                val destination = startDestination
-                if (splashFinished && destination != null) {
-                    navController.navigateAfterSplash(
-                        isOnboardingCompleted = destination == StartDestination.MAIN
-                    )
-                }
+            StartupRoute(startDestination) { destination ->
+                navController.navigateAfterSplash(destination == StartDestination.MAIN)
             }
         }
 
@@ -329,14 +327,7 @@ fun MainDashboard(
 
     var currentTab by remember { mutableStateOf<Screen>(Screen.Chat) }
 
-    val chatViewModel: ChatViewModel = hiltViewModel()
-    val planViewModel: PlanViewModel = hiltViewModel()
-    val memoryViewModel: MemoryViewModel = hiltViewModel()
-    val socialViewModel: SocialViewModel = hiltViewModel()
-    val macroViewModel: MacroViewModel = hiltViewModel()
-    val historyViewModel: HistoryViewModel = hiltViewModel()
-    val settingsViewModel: SettingsViewModel = hiltViewModel()
-
+    // Resolve each dashboard ViewModel only when its tab first enters composition.
     val tabs = listOf(
         Screen.Chat,
         Screen.Plan,
@@ -374,7 +365,10 @@ fun MainDashboard(
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.title,
-                                modifier = Modifier.scale(iconScale),
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                },
                                 tint = if (isSelected) AppTheme.colors.textPrimary else AppTheme.colors.textSecondary
                             )
                         },
@@ -415,19 +409,19 @@ fun MainDashboard(
             ) { tab ->
                 when (tab) {
                     Screen.Chat -> ChatScreen(
-                        viewModel = chatViewModel,
+                        viewModel = hiltViewModel(),
                         onOpenSettings = { currentTab = Screen.Settings }
                     )
-                    Screen.Plan -> PlanScreen(viewModel = planViewModel)
-                    Screen.Memory -> MemoryScreen(viewModel = memoryViewModel)
-                    Screen.Social -> SocialScreen(viewModel = socialViewModel)
+                    Screen.Plan -> PlanScreen(viewModel = hiltViewModel())
+                    Screen.Memory -> MemoryScreen(viewModel = hiltViewModel())
+                    Screen.Social -> SocialScreen(viewModel = hiltViewModel())
                     Screen.Macros -> MacrosScreen(
-                        viewModel = macroViewModel,
+                        viewModel = hiltViewModel(),
                         onNavigateToRoutines = onNavigateToRoutines
                     )
-                    Screen.History -> LogsScreen(viewModel = historyViewModel)
+                    Screen.History -> LogsScreen(viewModel = hiltViewModel())
                     Screen.Settings -> SettingsScreen(
-                        viewModel = settingsViewModel,
+                        viewModel = hiltViewModel(),
                         onNavigateToBenchmark = onNavigateToBenchmark,
                         onNavigateToPrivacyPolicy = onNavigateToPrivacyPolicy,
                         onNavigateToTermsOfUse = onNavigateToTermsOfUse,

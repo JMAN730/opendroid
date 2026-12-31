@@ -10,7 +10,7 @@ import com.opendroid.ai.core.agent.ChatErrorUiState
 import com.opendroid.ai.core.agent.primaryAction
 import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.ChatMessage
-import com.opendroid.ai.data.models.LLMConfig
+import com.opendroid.ai.data.repository.ChatPreferences
 import com.opendroid.ai.data.models.resolvedAutoMode
 import com.opendroid.ai.data.repository.ChatSession
 import com.opendroid.ai.data.repository.ConversationRepository
@@ -30,8 +30,8 @@ class ChatViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
-    val llmConfig: StateFlow<LLMConfig> = settingsRepository.llmConfig
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LLMConfig())
+    internal val chatPreferences = settingsRepository.chatPreferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChatPreferences())
 
     // Scoped to whichever session is current; re-collects automatically when the
     // user switches chats since the repository's flow is driven off the same

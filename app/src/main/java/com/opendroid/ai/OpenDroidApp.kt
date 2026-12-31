@@ -16,7 +16,6 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -24,10 +23,10 @@ import javax.inject.Inject
 class OpenDroidApp : Application() {
 
     @Inject
-    lateinit var legacyPoisonedMemoryCleanup: LegacyPoisonedMemoryCleanup
+    lateinit var legacyPoisonedMemoryCleanup: dagger.Lazy<LegacyPoisonedMemoryCleanup>
 
     @Inject
-    lateinit var personalGrowthEngine: PersonalGrowthEngine
+    lateinit var personalGrowthEngine: dagger.Lazy<PersonalGrowthEngine>
 
     @Inject
     lateinit var crashLogRepository: CrashLogRepository
@@ -63,19 +62,19 @@ class OpenDroidApp : Application() {
         // previous versions of the app stored in semantic memory
         appScope.launch {
             try {
-                legacyPoisonedMemoryCleanup.cleanPoisonedMemories()
+                legacyPoisonedMemoryCleanup.get().cleanPoisonedMemories()
             } catch (e: Exception) {
-                // Silently ignore cleanup errors to not block app startup
+                Log.w(TAG, "Memory cleanup failed, will retry on next launch")
             }
             // Collapse the per-run routine memories older versions wrote. A no-op once they're gone.
             try {
-                personalGrowthEngine.pruneDuplicateRoutineMemories()
+                personalGrowthEngine.get().pruneDuplicateRoutineMemories()
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to collapse duplicate routine memories", e)
             }
         }
 
-        engineReleaseMonitor.watch(settingsRepository.llmConfig.map { it.activeProvider })
+        engineReleaseMonitor.watch(settingsRepository.activeProvider)
     }
 
     override fun onTrimMemory(level: Int) {

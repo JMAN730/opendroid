@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.core.memory.graph.KnowledgeCategory
 import com.opendroid.ai.core.memory.graph.KnowledgeNode
 import com.opendroid.ai.core.memory.graph.MemoryTier
@@ -71,9 +72,10 @@ fun MemoryScreen(
     var newKey by remember { mutableStateOf("") }
     var newValue by remember { mutableStateOf("") }
     var pendingWipe by remember { mutableStateOf<MemoryScreenTab?>(null) }
-    val sessions by viewModel.chatSessions.collectAsState()
-    val macros by viewModel.macrosList.collectAsState()
-    val memories by viewModel.memoriesList.collectAsState()
+    // The episodic view displays one chat, but its confirmation covers all sessions.
+    val sessionCount = if (selectedTab == MemoryScreenTab.EPISODIC) {
+        viewModel.chatSessions.collectAsStateWithLifecycle().value.size
+    } else 0
 
     Scaffold(
         topBar = {
@@ -224,9 +226,13 @@ fun MemoryScreen(
     pendingWipe?.let { tab ->
         val copy = wipeConfirmationCopy(
             tab = tab,
-            sessionCount = sessions.size,
-            macroCount = macros.size,
-            memoryCount = memories.count { it.type == MemoryType.SEMANTIC }
+            sessionCount = sessionCount,
+            macroCount = if (tab == MemoryScreenTab.PROCEDURAL) {
+                viewModel.macrosList.collectAsStateWithLifecycle().value.size
+            } else 0,
+            memoryCount = if (tab == MemoryScreenTab.SEMANTIC) {
+                viewModel.memoriesList.collectAsStateWithLifecycle().value.count { it.type == MemoryType.SEMANTIC }
+            } else 0
         )
         AlertDialog(
             onDismissRequest = { pendingWipe = null },
@@ -276,10 +282,10 @@ internal fun wipeConfirmationCopy(
 
 @Composable
 fun WorkingMemoryView(viewModel: MemoryViewModel) {
-    val activePlan by viewModel.activePlan.collectAsState()
+    val activePlan by viewModel.activePlan.collectAsStateWithLifecycle()
     val workingMemory = viewModel.workingMemory
     // Recompose the location row when the background geocode lands
-    val resolvedLocation by workingMemory.resolvedLocation.collectAsState()
+    val resolvedLocation by workingMemory.resolvedLocation.collectAsStateWithLifecycle()
     
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -545,12 +551,14 @@ fun StateItem(label: String, value: String, valueColor: Color) {
 
 @Composable
 fun EpisodicMemoryView(viewModel: MemoryViewModel, searchQuery: String) {
-    val conversations by viewModel.conversationHistory.collectAsState()
+    val conversations by viewModel.conversationHistory.collectAsStateWithLifecycle()
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
 
-    val filteredLogs = conversations.filter {
-        it.text.contains(searchQuery, ignoreCase = true) ||
-        (it.modelBadge?.contains(searchQuery, ignoreCase = true) ?: false)
+    val filteredLogs = remember(conversations, searchQuery) {
+        if (searchQuery.isEmpty()) conversations else conversations.filter {
+            it.text.contains(searchQuery, ignoreCase = true) ||
+            (it.modelBadge?.contains(searchQuery, ignoreCase = true) ?: false)
+        }
     }
 
     if (filteredLogs.isNotEmpty()) {
@@ -559,7 +567,7 @@ fun EpisodicMemoryView(viewModel: MemoryViewModel, searchQuery: String) {
             contentPadding = PaddingValues(bottom = 24.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(filteredLogs) { log ->
+            items(filteredLogs, key = { it.id }) { log ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -639,13 +647,15 @@ fun SemanticMemoryView(
     newValue: String,
     onNewValueChange: (String) -> Unit
 ) {
-    val allMemories by viewModel.memoriesList.collectAsState()
+    val allMemories by viewModel.memoriesList.collectAsStateWithLifecycle()
     
-    val filteredMemories = allMemories.filter {
-        it.type == MemoryType.SEMANTIC && (
-            it.key.contains(searchQuery, ignoreCase = true) ||
-            it.value.contains(searchQuery, ignoreCase = true)
-        )
+    val filteredMemories = remember(allMemories, searchQuery) {
+        allMemories.filter {
+            it.type == MemoryType.SEMANTIC && (
+                it.key.contains(searchQuery, ignoreCase = true) ||
+                it.value.contains(searchQuery, ignoreCase = true)
+            )
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -725,7 +735,7 @@ fun SemanticMemoryView(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(filteredMemories) { mem ->
+                items(filteredMemories, key = { it.key }) { mem ->
                     MemoryItemCard(
                         memory = mem,
                         onDelete = { viewModel.deleteMemory(mem.key) }
@@ -805,11 +815,13 @@ fun MemoryItemCard(
 
 @Composable
 fun ProceduralMemoryView(viewModel: MemoryViewModel, searchQuery: String) {
-    val macros by viewModel.macrosList.collectAsState()
+    val macros by viewModel.macrosList.collectAsStateWithLifecycle()
 
-    val filteredMacros = macros.filter {
-        it.name.contains(searchQuery, ignoreCase = true) ||
-        it.trigger.contains(searchQuery, ignoreCase = true)
+    val filteredMacros = remember(macros, searchQuery) {
+        if (searchQuery.isEmpty()) macros else macros.filter {
+            it.name.contains(searchQuery, ignoreCase = true) ||
+            it.trigger.contains(searchQuery, ignoreCase = true)
+        }
     }
 
     if (filteredMacros.isNotEmpty()) {
@@ -818,7 +830,7 @@ fun ProceduralMemoryView(viewModel: MemoryViewModel, searchQuery: String) {
             contentPadding = PaddingValues(bottom = 24.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(filteredMacros) { macro ->
+            items(filteredMacros, key = { it.id }) { macro ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -925,7 +937,7 @@ fun KnowledgeGraphView(
     viewModel: MemoryViewModel,
     searchQuery: String
 ) {
-    val graph by viewModel.knowledgeGraph.collectAsState()
+    val knowledge by viewModel.knowledgeList.collectAsStateWithLifecycle()
     var selectedTierFilter by remember { mutableStateOf<MemoryTier?>(null) }
     var selectedCategoryFilter by remember { mutableStateOf<KnowledgeCategory?>(null) }
     var isAddingKnowledge by remember { mutableStateOf(false) }
@@ -934,26 +946,9 @@ fun KnowledgeGraphView(
     var newSummary by remember { mutableStateOf("") }
     var newCategory by remember { mutableStateOf(KnowledgeCategory.USER_PREFERENCE) }
 
-    val allNodes = graph.nodes.values.toList()
-    val filteredNodes = allNodes.filter { node ->
-        (selectedTierFilter == null || node.tier == selectedTierFilter) &&
-        (selectedCategoryFilter == null || node.category == selectedCategoryFilter) &&
-        (searchQuery.isBlank() ||
-            node.label.contains(searchQuery, ignoreCase = true) ||
-            node.summary.contains(searchQuery, ignoreCase = true) ||
-            node.properties.values.any { it.contains(searchQuery, ignoreCase = true) }
-        )
-    }.sortedWith(
-        compareBy<KnowledgeNode> {
-            when (it.tier) {
-                MemoryTier.LONG_TERM -> 0
-                MemoryTier.LEARNED_PATTERN -> 1
-                MemoryTier.SENSITIVE -> 2
-                MemoryTier.TEMPORARY -> 3
-            }
-        }.thenByDescending { it.confidence }
-         .thenByDescending { it.lastUpdated }
-    )
+    val filteredNodes = remember(knowledge, selectedTierFilter, selectedCategoryFilter, searchQuery) {
+        knowledge.filter(selectedTierFilter, selectedCategoryFilter, searchQuery)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Tier Chips
@@ -966,7 +961,7 @@ fun KnowledgeGraphView(
                 FilterChip(
                     selected = selectedTierFilter == null,
                     onClick = { selectedTierFilter = null },
-                    label = { Text("All Levels (${allNodes.size})", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                    label = { Text("All Levels (${knowledge.nodes.size})", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = TextPrimary,
                         selectedLabelColor = DarkBackground,
@@ -976,7 +971,7 @@ fun KnowledgeGraphView(
                 )
             }
             items(MemoryTier.values()) { tier ->
-                val count = allNodes.count { it.tier == tier }
+                val count = knowledge.tierCounts[tier] ?: 0
                 val (label, icon) = when (tier) {
                     MemoryTier.TEMPORARY -> "Level 1: Temp" to "⚡"
                     MemoryTier.LONG_TERM -> "Level 2: Long-Term" to "🧠"

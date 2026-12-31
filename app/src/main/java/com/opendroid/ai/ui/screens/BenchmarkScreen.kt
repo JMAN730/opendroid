@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.core.llm.ConnectionTestPlanner
 import com.opendroid.ai.core.llm.ConnectionTestState
 import com.opendroid.ai.core.llm.error.LLMError
@@ -31,9 +32,9 @@ fun BenchmarkScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val config by viewModel.llmConfig.collectAsState()
-    val connectionResults by viewModel.connectionResults.collectAsState()
-    val batchProgress by viewModel.connectionBatchProgress.collectAsState()
+    val config by viewModel.llmConfig.collectAsStateWithLifecycle()
+    val connectionResults by viewModel.connectionResults.collectAsStateWithLifecycle()
+    val batchProgress by viewModel.connectionBatchProgress.collectAsStateWithLifecycle()
     var showConfirm by remember { mutableStateOf(false) }
 
     val providers = ConnectionTestPlanner.cloudProviders()
