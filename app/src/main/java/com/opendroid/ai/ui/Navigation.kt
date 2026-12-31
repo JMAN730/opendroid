@@ -76,7 +76,7 @@ fun NavHostController.navigateAfterOnboarding() {
     }
 }
 
-// The decrypted profile decision gates navigation. The animation never holds up a ready route.
+// A saved stack from an earlier build may still contain the splash destination.
 @Composable
 internal fun StartupRoute(destination: StartDestination?, onReady: (StartDestination) -> Unit) {
     SplashScreen()
@@ -85,13 +85,27 @@ internal fun StartupRoute(destination: StartDestination?, onReady: (StartDestina
     }
 }
 
+// Keep the first composition small while profile migration and decryption finish.
+// A fresh graph starts at the chosen screen without a second splash entry or transition.
+@Composable
+internal fun StartupContent(destination: StartDestination?, content: @Composable (StartDestination) -> Unit) {
+    if (destination == null) SplashScreen() else content(destination)
+}
+
 @Composable
 fun OpenDroidNavigation(
     navController: NavHostController = rememberNavController()
 ) {
+    val startupViewModel: StartupViewModel = hiltViewModel()
+    val destination by startupViewModel.startDestination.collectAsState()
+    StartupContent(destination) { start -> OpenDroidGraph(navController, start) }
+}
+
+@Composable
+private fun OpenDroidGraph(navController: NavHostController, start: StartDestination) {
     NavHost(
         navController = navController,
-        startDestination = OpenDroidRoutes.SPLASH,
+        startDestination = start.route,
         modifier = Modifier.fillMaxSize().background(AppTheme.colors.background),
         enterTransition = {
             fadeIn(animationSpec = tween(300)) + slideIntoContainer(
@@ -121,9 +135,7 @@ fun OpenDroidNavigation(
         }
     ) {
         composable(OpenDroidRoutes.SPLASH) {
-            val startupViewModel: StartupViewModel = hiltViewModel()
-            val startDestination by startupViewModel.startDestination.collectAsState()
-            StartupRoute(startDestination) { destination ->
+            StartupRoute(start) { destination ->
                 navController.navigateAfterSplash(destination == StartDestination.MAIN)
             }
         }

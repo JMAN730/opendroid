@@ -2,7 +2,9 @@
 
 ## Startup and background work
 
-Routing waits for the existing migration and profile decision. The splash animation no longer
+Routing waits for the existing migration and profile decision. While that work is
+pending, only the splash content is composed. The navigation graph starts at
+the resolved screen. A legacy splash route remains for saved stacks. The splash animation no longer
 adds a fixed 900 ms fade-in, 1,200 ms hold and 500 ms fade-out before navigation. The dashboard
 constructs each tab's ViewModel on first use, deferring analytics and model refreshes.
 Memory maintenance resolves its dependencies on the existing IO coroutine.

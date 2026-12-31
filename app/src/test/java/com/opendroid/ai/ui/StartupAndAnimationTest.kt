@@ -72,6 +72,23 @@ class StartupAndAnimationTest {
     }
 
     @Test
+    fun `startup only composes the selected destination after profile resolution`() {
+        compose.mainClock.autoAdvance = false
+        var destination by mutableStateOf<StartDestination?>(null)
+        compose.setContent {
+            StartupContent(destination) { Text("route ${it.route}") }
+        }
+        compose.mainClock.advanceTimeBy(64)
+        compose.onNodeWithText("OPENDROID").assertIsDisplayed()
+        compose.onNodeWithText("route main").assertDoesNotExist()
+        compose.onNodeWithText("route onboarding").assertDoesNotExist()
+        compose.runOnIdle { destination = StartDestination.ONBOARDING }
+        compose.mainClock.advanceTimeBy(64)
+        compose.onNodeWithText("route onboarding").assertIsDisplayed()
+        compose.onNodeWithText("OPENDROID").assertDoesNotExist()
+    }
+
+    @Test
     fun `waits for the profile and routes once without waiting for an animation`() {
         compose.mainClock.autoAdvance = false
         var destination by mutableStateOf<StartDestination?>(null)
