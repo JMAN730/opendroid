@@ -9,12 +9,7 @@ class MemoryWipeConfirmationTest {
 
     @Test
     fun `episodic wipe confirmation names every chat`() {
-        val copy = wipeConfirmationCopy(
-            tab = MemoryScreenTab.EPISODIC,
-            sessionCount = 4,
-            macroCount = 0,
-            memoryCount = 0
-        )
+        val copy = wipeConfirmationCopy(MemoryScreenTab.EPISODIC, 4)
 
         assertTrue(copy.canConfirm)
         assertEquals("Wipe every chat?", copy.title)
@@ -25,19 +20,32 @@ class MemoryWipeConfirmationTest {
 
     @Test
     fun `an unloaded count never enables confirmation or claims there are zero chats`() {
-        val loading = wipeConfirmationCopy(MemoryScreenTab.EPISODIC, null, 0, 0)
+        val loading = wipeConfirmationCopy(MemoryScreenTab.EPISODIC, null)
         assertFalse(loading.canConfirm)
         assertFalse(loading.message.contains("0 chats"))
-        val empty = wipeConfirmationCopy(MemoryScreenTab.EPISODIC, 0, 0, 0)
+        val empty = wipeConfirmationCopy(MemoryScreenTab.EPISODIC, 0)
         assertTrue(empty.message.contains("0 chats"))
     }
 
     @Test
     fun `macro and long-term wipes also name their scope`() {
-        val macros = wipeConfirmationCopy(MemoryScreenTab.PROCEDURAL, 0, 7, 0)
-        val memories = wipeConfirmationCopy(MemoryScreenTab.SEMANTIC, 0, 0, 3)
+        val macros = wipeConfirmationCopy(MemoryScreenTab.PROCEDURAL, 7)
+        val memories = wipeConfirmationCopy(MemoryScreenTab.SEMANTIC, 3)
 
         assertTrue(macros.message.contains("all 7 macros"))
         assertTrue(memories.message.contains("all 3 long-term memories"))
+    }
+
+    @Test
+    fun `counted wipes wait for data and uncounted wipes stay available`() {
+        for (tab in listOf(MemoryScreenTab.PROCEDURAL, MemoryScreenTab.SEMANTIC, MemoryScreenTab.EPISODIC)) {
+            val pending = wipeConfirmationCopy(tab, null)
+            assertFalse(pending.canConfirm)
+            assertFalse(pending.message.contains("0"))
+            assertTrue(wipeConfirmationCopy(tab, 0).message.contains("all 0"))
+            assertTrue(wipeConfirmationCopy(tab, 3).canConfirm)
+        }
+        assertTrue(wipeConfirmationCopy(MemoryScreenTab.WORKING, null).canConfirm)
+        assertTrue(wipeConfirmationCopy(MemoryScreenTab.GROWTH_GRAPH, null).canConfirm)
     }
 }

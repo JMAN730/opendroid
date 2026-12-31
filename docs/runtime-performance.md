@@ -22,6 +22,9 @@ sorting and tier counts run on a background dispatcher. A graph snapshot expires
 five seconds with no subscribers. Search reuses the sorted list and preserves its order.
 The chat wipe dialog observes a Room count only while open and keeps deletion
 disabled until the first count arrives. It never loads or sorts the list of chat titles.
+Macro and long-term memory confirmations use the same loading safeguard. They
+reuse the category lists before search filtering. Long-term memories are selected
+on a background dispatcher. Both lists expire five seconds after the last subscriber leaves.
 The idle voice orb schedules no pulse. Active pulses, thinking dots and the waveform
 update graphics layers or drawing without resizing transcript content on every frame.
 The accessibility overlay animates only when it draws a glow (thinking, listening

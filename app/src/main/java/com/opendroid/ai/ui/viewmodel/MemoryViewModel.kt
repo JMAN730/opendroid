@@ -44,12 +44,14 @@ class MemoryViewModel @Inject constructor(
             initialValue = KnowledgeList(emptyList())
         )
 
-    val memoriesList: StateFlow<List<Memory>> = memoryRepository.allMemories
+    // Null means no current snapshot. Confirmation must distinguish it from a loaded empty list.
+    val semanticMemories: StateFlow<List<Memory>?> = memoryRepository.allMemories
+        .map { entries -> entries.filter { it.type == MemoryType.SEMANTIC } }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
+            started = SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0),
+            initialValue = null
         )
 
     val activePlan: StateFlow<Plan?> = planManager.currentPlan
@@ -64,12 +66,12 @@ class MemoryViewModel @Inject constructor(
 
     val sessionCount = conversationRepository.sessionCount
 
-    val macrosList: StateFlow<List<Macro>> = memoryRepository.allMacros
+    val macrosList: StateFlow<List<Macro>?> = memoryRepository.allMacros
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
+            started = SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0),
+            initialValue = null
         )
 
     fun storeFact(key: String, value: String, type: MemoryType = MemoryType.SEMANTIC) {

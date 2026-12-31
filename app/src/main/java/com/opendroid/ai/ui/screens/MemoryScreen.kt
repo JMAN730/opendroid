@@ -220,20 +220,14 @@ fun MemoryScreen(
     }
 
     pendingWipe?.let { tab ->
-        // Query only while confirming. A missing count must never look like an empty history.
-        val sessionCount = if (tab == MemoryScreenTab.EPISODIC) {
-            viewModel.sessionCount.collectAsStateWithLifecycle(initialValue = null).value
-        } else null
-        val copy = wipeConfirmationCopy(
-            tab = tab,
-            sessionCount = sessionCount,
-            macroCount = if (tab == MemoryScreenTab.PROCEDURAL) {
-                viewModel.macrosList.collectAsStateWithLifecycle().value.size
-            } else 0,
-            memoryCount = if (tab == MemoryScreenTab.SEMANTIC) {
-                viewModel.memoriesList.collectAsStateWithLifecycle().value.count { it.type == MemoryType.SEMANTIC }
-            } else 0
-        )
+        // Count the entire category, even when the visible list is filtered by search.
+        val count = when (tab) {
+            MemoryScreenTab.EPISODIC -> viewModel.sessionCount.collectAsStateWithLifecycle(initialValue = null).value
+            MemoryScreenTab.PROCEDURAL -> viewModel.macrosList.collectAsStateWithLifecycle().value?.size
+            MemoryScreenTab.SEMANTIC -> viewModel.semanticMemories.collectAsStateWithLifecycle().value?.size
+            MemoryScreenTab.GROWTH_GRAPH, MemoryScreenTab.WORKING -> null
+        }
+        val copy = wipeConfirmationCopy(tab, count)
         AlertDialog(
             onDismissRequest = { pendingWipe = null },
             title = { Text(copy.title, color = TextPrimary) },
@@ -264,29 +258,25 @@ fun MemoryScreen(
 
 internal data class WipeConfirmation(val title: String, val message: String, val canConfirm: Boolean = true)
 
-internal fun wipeConfirmationCopy(
-    tab: MemoryScreenTab,
-    sessionCount: Int?,
-    macroCount: Int,
-    memoryCount: Int
-): WipeConfirmation = when (tab) {
-    MemoryScreenTab.EPISODIC -> if (sessionCount == null) {
-        WipeConfirmation("Wipe every chat?", "Counting chats…", canConfirm = false)
-    } else {
-        WipeConfirmation(
-            "Wipe every chat?",
-            "Delete the message history of all $sessionCount chats? This can't be undone. This tab only shows the current chat."
-        )
+internal fun wipeConfirmationCopy(tab: MemoryScreenTab, count: Int?): WipeConfirmation = when (tab) {
+    MemoryScreenTab.EPISODIC -> countedWipe("Wipe every chat?", count, "chats") {
+        "Delete the message history of all $it chats? This can't be undone. This tab only shows the current chat."
     }
-    MemoryScreenTab.PROCEDURAL -> WipeConfirmation("Wipe macros?", "Delete all $macroCount macros? This can't be undone.")
-    MemoryScreenTab.SEMANTIC -> WipeConfirmation(
-        "Wipe long-term memory?", "Delete all $memoryCount long-term memories? This can't be undone."
-    )
+    MemoryScreenTab.PROCEDURAL -> countedWipe("Wipe macros?", count, "macros") {
+        "Delete all $it macros? This can't be undone."
+    }
+    MemoryScreenTab.SEMANTIC -> countedWipe("Wipe long-term memory?", count, "long-term memories") {
+        "Delete all $it long-term memories? This can't be undone."
+    }
     MemoryScreenTab.WORKING -> WipeConfirmation("Wipe temporary memory?", "Delete temporary working memory? This can't be undone.")
     MemoryScreenTab.GROWTH_GRAPH -> WipeConfirmation(
         "Wipe learned patterns?", "Delete learned patterns from the knowledge graph? This can't be undone."
     )
 }
+
+private fun countedWipe(title: String, count: Int?, category: String, message: (Int) -> String): WipeConfirmation =
+    if (count == null) WipeConfirmation(title, "Counting $category…", canConfirm = false)
+    else WipeConfirmation(title, message(count))
 
 @Composable
 fun WorkingMemoryView(viewModel: MemoryViewModel) {
@@ -655,14 +645,12 @@ fun SemanticMemoryView(
     newValue: String,
     onNewValueChange: (String) -> Unit
 ) {
-    val allMemories by viewModel.memoriesList.collectAsStateWithLifecycle()
+    val memories = viewModel.semanticMemories.collectAsStateWithLifecycle().value.orEmpty()
     
-    val filteredMemories = remember(allMemories, searchQuery) {
-        allMemories.filter {
-            it.type == MemoryType.SEMANTIC && (
-                it.key.contains(searchQuery, ignoreCase = true) ||
+    val filteredMemories = remember(memories, searchQuery) {
+        if (searchQuery.isEmpty()) memories else memories.filter {
+            it.key.contains(searchQuery, ignoreCase = true) ||
                 it.value.contains(searchQuery, ignoreCase = true)
-            )
         }
     }
 
@@ -823,7 +811,7 @@ fun MemoryItemCard(
 
 @Composable
 fun ProceduralMemoryView(viewModel: MemoryViewModel, searchQuery: String) {
-    val macros by viewModel.macrosList.collectAsStateWithLifecycle()
+    val macros = viewModel.macrosList.collectAsStateWithLifecycle().value.orEmpty()
 
     val filteredMacros = remember(macros, searchQuery) {
         if (searchQuery.isEmpty()) macros else macros.filter {
