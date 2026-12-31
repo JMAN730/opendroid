@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -81,7 +83,11 @@ internal fun ChatPickerRows(sessions: List<ChatSession>, row: @Composable (ChatS
         sessions.forEach { session -> key(session.id) { row(session) } }
         return
     }
-    val height = minOf(LocalConfiguration.current.screenHeightDp.dp / 2, 48.dp * INLINE_CHAT_ROWS)
+    val window = LocalWindowInfo.current.containerSize
+    val maxHeight = 48.dp * INLINE_CHAT_ROWS
+    val height = if (window.height > 0) {
+        minOf(with(LocalDensity.current) { window.height.toDp() } / 2, maxHeight)
+    } else maxHeight
     Box(Modifier.size(width = 280.dp, height = height)) {
         LazyColumn(Modifier.fillMaxSize()) {
             items(sessions, key = { it.id }) { row(it) }
