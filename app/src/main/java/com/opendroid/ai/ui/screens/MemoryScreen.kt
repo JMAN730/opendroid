@@ -72,10 +72,6 @@ fun MemoryScreen(
     var newKey by remember { mutableStateOf("") }
     var newValue by remember { mutableStateOf("") }
     var pendingWipe by remember { mutableStateOf<MemoryScreenTab?>(null) }
-    // The episodic view displays one chat, but its confirmation covers all sessions.
-    val sessionCount = if (selectedTab == MemoryScreenTab.EPISODIC) {
-        viewModel.chatSessions.collectAsStateWithLifecycle().value.size
-    } else 0
 
     Scaffold(
         topBar = {
@@ -224,6 +220,10 @@ fun MemoryScreen(
     }
 
     pendingWipe?.let { tab ->
+        // Query only while confirming. A missing count must never look like an empty history.
+        val sessionCount = if (tab == MemoryScreenTab.EPISODIC) {
+            viewModel.sessionCount.collectAsStateWithLifecycle(initialValue = null).value
+        } else null
         val copy = wipeConfirmationCopy(
             tab = tab,
             sessionCount = sessionCount,
@@ -236,10 +236,10 @@ fun MemoryScreen(
         )
         AlertDialog(
             onDismissRequest = { pendingWipe = null },
-            title = { Text(copy.first, color = TextPrimary) },
-            text = { Text(copy.second, color = TextSecondary) },
+            title = { Text(copy.title, color = TextPrimary) },
+            text = { Text(copy.message, color = TextSecondary) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = copy.canConfirm, onClick = {
                     when (tab) {
                         MemoryScreenTab.GROWTH_GRAPH -> viewModel.clearMemoryTier(MemoryTier.LEARNED_PATTERN)
                         MemoryScreenTab.SEMANTIC -> viewModel.clearMemories(MemoryType.SEMANTIC)
@@ -249,7 +249,7 @@ fun MemoryScreen(
                     }
                     pendingWipe = null
                 }) {
-                    Text("Delete", color = AccentRed, fontWeight = FontWeight.Bold)
+                    Text("Delete", color = if (copy.canConfirm) AccentRed else TextSecondary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -262,22 +262,30 @@ fun MemoryScreen(
     }
 }
 
+internal data class WipeConfirmation(val title: String, val message: String, val canConfirm: Boolean = true)
+
 internal fun wipeConfirmationCopy(
     tab: MemoryScreenTab,
-    sessionCount: Int,
+    sessionCount: Int?,
     macroCount: Int,
     memoryCount: Int
-): Pair<String, String> = when (tab) {
-    MemoryScreenTab.EPISODIC -> "Wipe every chat?" to
-        "Delete the message history of all $sessionCount chats? This can't be undone. This tab only shows the current chat."
-    MemoryScreenTab.PROCEDURAL -> "Wipe macros?" to
-        "Delete all $macroCount macros? This can't be undone."
-    MemoryScreenTab.SEMANTIC -> "Wipe long-term memory?" to
-        "Delete all $memoryCount long-term memories? This can't be undone."
-    MemoryScreenTab.WORKING -> "Wipe temporary memory?" to
-        "Delete temporary working memory? This can't be undone."
-    MemoryScreenTab.GROWTH_GRAPH -> "Wipe learned patterns?" to
-        "Delete learned patterns from the knowledge graph? This can't be undone."
+): WipeConfirmation = when (tab) {
+    MemoryScreenTab.EPISODIC -> if (sessionCount == null) {
+        WipeConfirmation("Wipe every chat?", "Counting chats…", canConfirm = false)
+    } else {
+        WipeConfirmation(
+            "Wipe every chat?",
+            "Delete the message history of all $sessionCount chats? This can't be undone. This tab only shows the current chat."
+        )
+    }
+    MemoryScreenTab.PROCEDURAL -> WipeConfirmation("Wipe macros?", "Delete all $macroCount macros? This can't be undone.")
+    MemoryScreenTab.SEMANTIC -> WipeConfirmation(
+        "Wipe long-term memory?", "Delete all $memoryCount long-term memories? This can't be undone."
+    )
+    MemoryScreenTab.WORKING -> WipeConfirmation("Wipe temporary memory?", "Delete temporary working memory? This can't be undone.")
+    MemoryScreenTab.GROWTH_GRAPH -> WipeConfirmation(
+        "Wipe learned patterns?", "Delete learned patterns from the knowledge graph? This can't be undone."
+    )
 }
 
 @Composable

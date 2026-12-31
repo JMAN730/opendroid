@@ -6,7 +6,8 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "conversations",
-    indices = [Index(value = ["sessionId", "timestamp"])]
+    // SQLite appends rowid to each index. Tail deletes need it immediately after sessionId.
+    indices = [Index(value = ["sessionId"]), Index(value = ["sessionId", "timestamp"])]
 )
 data class ConversationEntity(
     @PrimaryKey val id: String,

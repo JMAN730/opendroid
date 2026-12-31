@@ -69,7 +69,7 @@ import androidx.room.TypeConverters
         SocialAutomationRuleEntity::class,
         SocialAuditLogEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -495,10 +495,9 @@ abstract class OpenDroidDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATION_11_12 = object : Migration(11, 12) {
+        // Upgrade directly so existing installs keep the session index without rebuilding it.
+        val MIGRATION_11_13 = object : Migration(11, 13) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                // The composite index still serves queries on sessionId alone.
-                database.execSQL("DROP INDEX IF EXISTS index_conversations_sessionId")
                 database.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_conversations_sessionId_timestamp " +
                         "ON conversations(sessionId, timestamp)"
@@ -515,6 +514,13 @@ abstract class OpenDroidDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS index_task_history_planId_timestamp " +
                         "ON task_history(planId, timestamp)"
                 )
+            }
+        }
+
+        // Early version 12 builds already created the history indexes.
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_conversations_sessionId ON conversations(sessionId)")
             }
         }
     }

@@ -15,6 +15,8 @@ SEEDS = {
 }
 QUERIES = {
     "chat": "SELECT * FROM conversations WHERE sessionId='1' ORDER BY timestamp DESC, rowid DESC LIMIT 20",
+    "edit_tail": ("SELECT id FROM conversations WHERE sessionId='1' AND rowid >= "
+                  "(SELECT rowid FROM conversations WHERE id='49981' AND sessionId='1') ORDER BY rowid"),
     "recent": "SELECT * FROM notifications ORDER BY timestamp DESC LIMIT 50",
     "contact": ("SELECT * FROM notifications WHERE packageName='1' AND contactName='2' "
                 "ORDER BY timestamp DESC LIMIT 20"),
@@ -50,6 +52,6 @@ def benchmark(version):
 if __name__ == "__main__":
     print("SQLite", sqlite3.sqlite_version)
     before = benchmark(11)
-    after = benchmark(12)
+    after = benchmark(13)
     if before != after:
         raise SystemExit("Query results differ")

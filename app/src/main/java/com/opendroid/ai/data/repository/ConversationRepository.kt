@@ -58,6 +58,8 @@ class ConversationRepository @Inject constructor(
         entities.map { it.toChatSession() }
     }
 
+    val sessionCount: Flow<Int> = chatSessionDao.observeCount().distinctUntilChanged()
+
     /** Reactive id of the current session; null only before the first session exists. */
     val currentSessionId: Flow<String?> = chatSessionDao.getCurrentSession().map { it?.id }
 

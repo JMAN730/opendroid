@@ -62,12 +62,7 @@ class MemoryViewModel @Inject constructor(
             initialValue = emptyList()
         )
 
-    val chatSessions = conversationRepository.sessions
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    val sessionCount = conversationRepository.sessionCount
 
     val macrosList: StateFlow<List<Macro>> = memoryRepository.allMacros
         .flowOn(Dispatchers.Default)
