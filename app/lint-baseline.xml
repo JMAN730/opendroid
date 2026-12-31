@@ -116,11 +116,4 @@
             file="src/main/res/mipmap-mdpi/ic_launcher_round.png"/>
     </issue>
 
-    <issue
-        id="IconLocation"
-        message="Found bitmap drawable `res/drawable/bot.png` in densityless folder">
-        <location
-            file="src/main/res/drawable/bot.png"/>
-    </issue>
-
 </issues>

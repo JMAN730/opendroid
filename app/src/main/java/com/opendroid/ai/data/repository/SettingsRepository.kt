@@ -301,6 +301,7 @@ class SettingsRepository internal constructor(
         .distinctUntilChanged()
         .flowOn(Dispatchers.IO)
 
+    internal val showFloatingButton = preference { it.showFloatingButton }
     internal val darkMode = preference { it.isDarkMode }
     internal val activeProvider = preference { it.activeProvider }
     internal val wakeWordEnabled = preference(::shouldListenForWakeWord)

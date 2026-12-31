@@ -114,7 +114,9 @@ def main(apks):
         raise SystemExit("Supply baseline and candidate APKs")
     require_empty_emulator()
     results = {"api": shell("getprop ro.build.version.sdk")}
-    for label, apk in zip(("base", "candidate"), apks):
+    # Reverse the second pair to balance a gradual change in emulator speed.
+    pair = list(zip(("base", "candidate"), apks))
+    for label, apk in pair + pair[::-1]:
         # Only uninstall our own test installation, never an existing user's copy.
         if "Success" not in adb("install", apk):
             raise RuntimeError("APK installation failed")
@@ -126,11 +128,10 @@ def main(apks):
             launch()
             time.sleep(6)
             verify_dashboard()
-            samples = []
-            for _ in range(5):
+            samples = results.setdefault(label, [])
+            for _ in range(3):
                 samples.append(measure())
                 print(label, samples[-1])
-            results[label] = samples
             print(label, "median", {k: median(row[k] for row in samples) for k in samples[0]
                                     if all(row.get(k) is not None for row in samples)})
             RESULTS.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

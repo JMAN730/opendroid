@@ -22,6 +22,9 @@ sorting and tier counts run on a background dispatcher. A graph snapshot expires
 five seconds with no subscribers. Search reuses the sorted list and preserves its order.
 The idle voice orb schedules no pulse. Active pulses, thinking dots and the waveform
 update graphics layers or drawing without resizing transcript content on every frame.
+The accessibility overlay animates only when it draws a glow (thinking, listening
+or speaking). Its visibility follows one preference. The shared logo decodes at
+512 × 341 pixels on every density, with each view controlling the display size.
 
 ## On-device output accounting
 
@@ -61,9 +64,9 @@ the independent database benchmarks.
 ## Emulator comparison
 
 The Android runtime benchmark workflow compares two debug builds on the same fresh
-API 26 or 36 emulator. On PR creation it uses the base branch. On subsequent pushes
-it uses the previous head when available. The workflow runs for changes to this
-document, the benchmark script or its workflow. A manual run compares the selected
+API 26 or 36 emulator. PR runs use the base commit as the reference. The workflow
+runs for changes to this document, the benchmark script, tests or workflow.
+A manual run compares the selected
 ref against the default branch.
 
 To run locally, boot one **disposable** Android emulator without OpenDroid installed,
@@ -74,8 +77,10 @@ APKs built with the same SDK and build options. Run from a scratch directory.
 python3 /path/to/tools/benchmark_android.py /path/to/baseline.apk /path/to/candidate.apk
 ```
 
-The harness installs each APK, seeds only the debug onboarding flag, warms it once,
-then performs five process-cold launches. It checks that the chat screen appears
+The harness runs four blocks in base, candidate, candidate, base order to balance
+gradual emulator warmup. Each block starts with a fresh install, seeds only the debug
+onboarding flag, warms it once and performs three process-cold launches. Compare
+the median of six launches per build. It checks that the chat screen appears
 without entering personal data or granting microphone or accessibility access.
 It removes each test installation after sampling and writes runtime-results.json.
 The report contains only numbers and API version, never the UI hierarchy.

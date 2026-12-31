@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/runtime-benchmark.yml
       - tools/benchmark_android.py
+      - tools/test_benchmark_android.py
       - docs/runtime-performance.md
   workflow_dispatch:
 
@@ -29,8 +30,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          # Compare a follow-up push against the previously measured PR head.
-          ref: ${{ github.event.before || github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
           path: baseline
           persist-credentials: false
       - uses: actions/setup-java@v4
