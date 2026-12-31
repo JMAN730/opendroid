@@ -4,15 +4,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.opendroid.ai.core.agent.AgentState
+import com.opendroid.ai.data.repository.ChatSession
+import com.opendroid.ai.ui.screens.ChatPickerRows
 import com.opendroid.ai.ui.screens.FloatingOrb
 import com.opendroid.ai.ui.screens.ThinkingBubble
 import com.opendroid.ai.ui.screens.VoiceWaveform
 import com.opendroid.ai.ui.viewmodel.StartDestination
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +31,24 @@ import org.robolectric.annotation.Config
 class StartupAndAnimationTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun `large chat menus only compose a window of rows on API 36`() {
+        val sessions = List(12_000) { ChatSession("$it", "Chat $it", 0L, 0L, it == 0) }
+        val composed = mutableSetOf<String>()
+        compose.setContent {
+            DropdownMenu(expanded = true, onDismissRequest = {}) {
+                ChatPickerRows(sessions) { session ->
+                    SideEffect { composed += session.id }
+                    DropdownMenuItem(text = { Text(session.title) }, onClick = {})
+                }
+            }
+        }
+        compose.onNodeWithText("Chat 0").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue("Composed ${composed.size} rows", composed.size in 1..32)
+        }
+    }
 
     @Test
     fun `animated voice bars keep the transcript stationary when the orb switches states`() {

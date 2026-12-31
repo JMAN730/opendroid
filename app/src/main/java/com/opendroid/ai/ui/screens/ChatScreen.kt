@@ -71,6 +71,24 @@ import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
 import java.util.Date
 
+// DropdownMenu measures its content at intrinsic width and allows unbounded height.
+// Bound both dimensions before composing a lazy list for large session collections.
+private const val INLINE_CHAT_ROWS = 8
+
+@Composable
+internal fun ChatPickerRows(sessions: List<ChatSession>, row: @Composable (ChatSession) -> Unit) {
+    if (sessions.size <= INLINE_CHAT_ROWS) {
+        sessions.forEach { session -> key(session.id) { row(session) } }
+        return
+    }
+    val height = minOf(LocalConfiguration.current.screenHeightDp.dp / 2, 48.dp * INLINE_CHAT_ROWS)
+    Box(Modifier.size(width = 280.dp, height = height)) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(sessions, key = { it.id }) { row(it) }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
@@ -90,9 +108,8 @@ fun ChatScreen(
     // Id of whichever chat (if any) has a task actively running, regardless of which
     // chat is currently displayed - drives the chat-picker's "still running" indicator.
     val runningSessionId by viewModel.runningSessionId.collectAsStateWithLifecycle()
-    val sessions by viewModel.sessions.collectAsStateWithLifecycle()
+    val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
     val chatPreferences by viewModel.chatPreferences.collectAsStateWithLifecycle()
-    val currentSessionId = remember(sessions) { sessions.firstOrNull { it.isCurrent }?.id }
     val runningElsewhere = runningSessionId != null && runningSessionId != currentSessionId
 
     val listState = rememberLazyListState()
@@ -260,14 +277,20 @@ fun ChatScreen(
                             onDismissRequest = { showChatMenu = false },
                             modifier = Modifier.background(DarkSurface)
                         ) {
-                            if (sessions.isEmpty()) {
+                            val sessions by viewModel.sessions.collectAsStateWithLifecycle(initialValue = null)
+                            if (sessions.isNullOrEmpty()) {
                                 DropdownMenuItem(
-                                    text = { Text("No chats yet", color = TextSecondary, fontSize = 13.sp) },
+                                    text = {
+                                        Text(
+                                            if (sessions == null) "Loading chats…" else "No chats yet",
+                                            color = TextSecondary, fontSize = 13.sp
+                                        )
+                                    },
                                     onClick = {},
                                     enabled = false
                                 )
                             }
-                            sessions.forEach { session ->
+                            ChatPickerRows(sessions.orEmpty()) { session ->
                                 DropdownMenuItem(
                                     text = {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -344,7 +367,7 @@ fun ChatScreen(
                             }
                         }
                     }
-                    TextButton(onClick = { viewModel.clearChat() }) {
+                    TextButton(enabled = currentSessionId != null, onClick = { viewModel.clearChat() }) {
                         Text("Clear", color = TextSecondary, fontSize = 12.sp)
                     }
                 },

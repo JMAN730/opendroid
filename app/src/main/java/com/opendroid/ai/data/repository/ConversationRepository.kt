@@ -40,18 +40,14 @@ class ConversationRepository @Inject constructor(
     // their own session - a fresh install must end up with exactly one.
     private val ensureSessionMutex = Mutex()
 
-    /**
-     * Messages of the currently active session, oldest first. Reactive to both
-     * message changes and to the user switching sessions - the current-session
-     * flag lives in [chatSessionDao], so a session switch alone re-triggers this.
-     */
-    val conversations: Flow<List<ChatMessage>> = chatSessionDao.getCurrentSession()
-        .map { it?.id }
+    val currentSessionId: Flow<String?> = chatSessionDao.observeCurrentId().distinctUntilChanged()
+
+    // Resolve a missing session once. Room echoes the same ID when the new row is inserted.
+    internal val activeSessionId = currentSessionId
+        .map { it ?: ensureCurrentSessionId() }
         .distinctUntilChanged()
-        .flatMapLatest { sessionId ->
-            conversationDao.getMessagesForSession(sessionId ?: ensureCurrentSessionId())
-        }
-        .map { entities -> entities.map { it.toChatMessage() } }
+
+    val conversations: Flow<List<ChatMessage>> = activeSessionId.flatMapLatest(::getMessages)
 
     /** Every chat session, most recently active first. */
     val sessions: Flow<List<ChatSession>> = chatSessionDao.getAllSessions().map { entities ->
@@ -59,9 +55,6 @@ class ConversationRepository @Inject constructor(
     }
 
     val sessionCount: Flow<Int> = chatSessionDao.observeCount().distinctUntilChanged()
-
-    /** Reactive id of the current session; null only before the first session exists. */
-    val currentSessionId: Flow<String?> = chatSessionDao.getCurrentSession().map { it?.id }
 
     /** Messages of an arbitrary session (not necessarily the current one), oldest first. */
     fun getMessages(sessionId: String): Flow<List<ChatMessage>> =

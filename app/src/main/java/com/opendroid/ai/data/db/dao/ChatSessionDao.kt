@@ -16,8 +16,8 @@ interface ChatSessionDao {
     @Query("SELECT COUNT(*) FROM chat_sessions")
     fun observeCount(): Flow<Int>
 
-    @Query("SELECT * FROM chat_sessions WHERE isCurrent = 1 LIMIT 1")
-    fun getCurrentSession(): Flow<ChatSessionEntity?>
+    @Query("SELECT id FROM chat_sessions WHERE isCurrent = 1 LIMIT 1")
+    fun observeCurrentId(): Flow<String?>
 
     @Query("SELECT * FROM chat_sessions WHERE isCurrent = 1 LIMIT 1")
     suspend fun getCurrentSessionOnce(): ChatSessionEntity?

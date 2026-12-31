@@ -37,6 +37,21 @@ class OnDeviceEngineReleaseMonitorTest {
     private val monitor = OnDeviceEngineReleaseMonitor(scope) { releases++ }
 
     @Test
+    fun `cloud startup does not initialize the release target and a later switch still releases`() {
+        val activeProvider = MutableStateFlow("OpenAI")
+        monitor.watch(activeProvider)
+        dispatcher.runCurrent()
+        activeProvider.value = "Groq"
+        dispatcher.runCurrent()
+        assertEquals(0, releases)
+        activeProvider.value = "On-Device AI"
+        dispatcher.runCurrent()
+        activeProvider.value = "OpenAI"
+        dispatcher.runCurrent()
+        assertEquals(1, releases)
+    }
+
+    @Test
     fun `switching from On-Device AI to a cloud provider releases the engine`() {
         val activeProvider = MutableStateFlow("On-Device AI")
         monitor.watch(activeProvider)

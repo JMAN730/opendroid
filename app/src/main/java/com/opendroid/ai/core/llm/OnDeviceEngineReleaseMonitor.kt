@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -25,6 +26,9 @@ class OnDeviceEngineReleaseMonitor(
         activeProviders
             .map(ProviderCatalog::isOnDevice)
             .distinctUntilChanged()
+            // The initial setting is not a transition. Resolving the release callback
+            // on a cloud-only launch would construct the unused LiteRT provider.
+            .drop(1)
             .catch { error -> Log.w(TAG, "Stopped watching the active provider", error) }
             .collect { onDevice -> if (!onDevice) releaseEngine() }
     }
