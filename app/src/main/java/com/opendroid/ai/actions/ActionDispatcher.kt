@@ -102,20 +102,20 @@ class ActionDispatcher @Inject constructor(
 
     // ── Centralized Action Registry ─────────────────────────────────
     private val actionsMap: Map<String, Action> = buildMap {
-        putAll(systemActions.getActions().associateBy { it.name })
-        putAll(communicationActions.getActions().associateBy { it.name })
-        putAll(calendarActions.getActions().associateBy { it.name })
-        putAll(transportActions.getActions().associateBy { it.name })
-        putAll(informationActions.getActions().associateBy { it.name })
-        putAll(mediaActions.getActions().associateBy { it.name })
-        putAll(foodShoppingActions.getActions().associateBy { it.name })
-        putAll(smartHomeActions.getActions().associateBy { it.name })
-        putAll(financeActions.getActions().associateBy { it.name })
-        putAll(macroActions.getActions().associateBy { it.name })
-        putAll(advancedControlActions.getActions().associateBy { it.name })
-        putAll(notificationActions.getActions().associateBy { it.name })
-        putAll(routineActions.getActions().associateBy { it.name })
-        putAll(socialActions.getActions().associateBy { it.name })
+        systemActions.getActions().associateByTo(this) { it.name }
+        communicationActions.getActions().associateByTo(this) { it.name }
+        calendarActions.getActions().associateByTo(this) { it.name }
+        transportActions.getActions().associateByTo(this) { it.name }
+        informationActions.getActions().associateByTo(this) { it.name }
+        mediaActions.getActions().associateByTo(this) { it.name }
+        foodShoppingActions.getActions().associateByTo(this) { it.name }
+        smartHomeActions.getActions().associateByTo(this) { it.name }
+        financeActions.getActions().associateByTo(this) { it.name }
+        macroActions.getActions().associateByTo(this) { it.name }
+        advancedControlActions.getActions().associateByTo(this) { it.name }
+        notificationActions.getActions().associateByTo(this) { it.name }
+        routineActions.getActions().associateByTo(this) { it.name }
+        socialActions.getActions().associateByTo(this) { it.name }
     }
 
     fun hasAction(actionName: String): Boolean =

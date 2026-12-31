@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from benchmark_android import frame_span, frames, pss
+from benchmark_android import frame_span, frames, memory_summary, pss, require_empty_emulator, verify_dashboard
 
 
 class AndroidMetricsTest(unittest.TestCase):
@@ -26,3 +27,25 @@ Flags,IntendedVsync,Vsync,FrameCompleted,
 ---PROFILEDATA---"""
         self.assertEqual(7, frame_span(profile))
         self.assertIsNone(frame_span("no profile"))
+
+    def test_refuse_physical_devices_and_existing_app_data(self):
+        for replies in (["", ""], ["1", "", "package:com.opendroid.aiagent"]):
+            with patch("benchmark_android.shell", side_effect=replies):
+                with self.assertRaises(SystemExit):
+                    require_empty_emulator()
+        with patch("benchmark_android.shell", side_effect=["", "1", ""]):
+            require_empty_emulator()
+
+    def test_missing_dashboard_fails_and_removes_the_temporary_dump(self):
+        with patch("benchmark_android.shell", return_value="") as shell:
+            with self.assertRaises(RuntimeError):
+                verify_dashboard()
+            dump = shell.call_args_list[0].args[0].split()[2]
+            self.assertTrue(dump.startswith("/sdcard/opendroid-"))
+            shell.assert_called_with("rm -f " + dump)
+
+    def test_memory_categories_ignore_rss_and_missing_rows(self):
+        self.assertEqual(
+            {"pss_kib": 500, "native_heap_kib": 70, "java_heap_kib": 40},
+            memory_summary(" Java Heap: 40 99\n Native Heap: 70 93\n TOTAL PSS: 500  TOTAL RSS: 700")
+        )

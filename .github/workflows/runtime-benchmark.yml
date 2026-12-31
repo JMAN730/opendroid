@@ -29,7 +29,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          # Compare a follow-up push against the previously measured PR head.
+          ref: ${{ github.event.before || github.event.pull_request.base.sha || github.event.repository.default_branch }}
           path: baseline
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -41,6 +42,8 @@ jobs:
           cache-read-only: true
       - name: Build matching debug APKs
         run: |
+          git -C baseline rev-parse HEAD
+          git rev-parse HEAD
           (cd baseline && ./gradlew :app:assembleDebug)
           ./gradlew :app:assembleDebug
           python3 -m unittest discover -s tools -p 'test_benchmark_android.py'

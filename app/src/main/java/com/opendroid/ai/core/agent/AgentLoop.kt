@@ -400,7 +400,7 @@ class AgentLoop @Inject constructor(
     private val intentClassifier: IntentClassifier,
     private val llmProviderFactory: LLMProviderFactory,
     private val planManager: PlanManager,
-    private val actionDispatcher: ActionDispatcher,
+    private val actionDispatcher: dagger.Lazy<ActionDispatcher>,
     private val actionSequenceExecutor: ActionSequenceExecutor,
     private val memoryManager: MemoryManager,
     private val conversationRepository: ConversationRepository,
@@ -1540,7 +1540,7 @@ class AgentLoop @Inject constructor(
             // Redaction must be based on the dispatcher's canonical mapped action,
             // not the raw plan action string — the dispatcher accepts non-canonical
             // names (e.g. "EMAIL", "send-email") that still execute as SEND_EMAIL.
-            val canonicalActionName = actionDispatcher.canonicalActionName(stepToExecute.action, resolvedParams)
+            val canonicalActionName = actionDispatcher.get().canonicalActionName(stepToExecute.action, resolvedParams)
 
             try {
                 memoryManager.logTaskExecution(
@@ -2016,7 +2016,7 @@ class AgentLoop @Inject constructor(
         }
 
         return NeedsInputRetry(
-            actionDispatcher.execute(actionName, resolvedParams, context),
+            actionDispatcher.get().execute(actionName, resolvedParams, context),
             resolvedParams
         )
     }
@@ -2067,11 +2067,11 @@ class AgentLoop @Inject constructor(
         val paramKey = paramKeyForNeedsInput(needsInput, actionName)
         val newParams = originalParams.toMutableMap().apply { put(paramKey, answer) }
         val result = dispatchNeedsInputAnswer(
-            canonicalActionName = actionDispatcher.canonicalActionName(actionName, newParams),
+            canonicalActionName = actionDispatcher.get().canonicalActionName(actionName, newParams),
             paramKey = paramKey,
             params = newParams,
             ask = { question -> askNeedsInputConfirmation(question, sessionId) },
-            dispatch = { params -> actionDispatcher.execute(actionName, params, context) }
+            dispatch = { params -> actionDispatcher.get().execute(actionName, params, context) }
         )
         return NeedsInputRetry(result, newParams)
     }

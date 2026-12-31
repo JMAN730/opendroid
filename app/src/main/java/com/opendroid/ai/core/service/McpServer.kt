@@ -25,7 +25,7 @@ import javax.inject.Singleton
 @Singleton
 class McpServer @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val actionDispatcher: ActionDispatcher,
+    private val actionDispatcher: dagger.Lazy<ActionDispatcher>,
     private val commandExecutor: PrivilegedCommandExecutor,
     private val configStore: McpConfigStore,
     private val terminalManager: PersistentTerminalManager
@@ -209,7 +209,7 @@ class McpServer @Inject constructor(
                 .put("command", JSONObject(commandExecutor.status()))
                 .put("mcpPort", PORT)
                 .toString()
-            "list_actions" -> JSONObject().put("actions", JSONArray(actionDispatcher.getAllRegisteredActions())).toString()
+            "list_actions" -> JSONObject().put("actions", JSONArray(actionDispatcher.get().getAllRegisteredActions())).toString()
             "execute_action" -> executeAction(arguments)
             "run_privileged_command" -> executeCommand(arguments)
             "mcp_list_configs" -> JSONObject().put("configs", configsJson()).toString()
@@ -230,7 +230,7 @@ class McpServer @Inject constructor(
         require(action.isNotBlank()) { "action is required" }
         val rawParams = arguments.optJSONObject("params") ?: JSONObject()
         val params = rawParams.keys().asSequence().associateWith { key -> rawParams.optString(key) }
-        return resultToJson(runBlocking { actionDispatcher.execute(action, params, context) })
+        return resultToJson(runBlocking { actionDispatcher.get().execute(action, params, context) })
     }
 
     private fun executeCommand(arguments: JSONObject): String {

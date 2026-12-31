@@ -7,6 +7,7 @@ from statistics import median
 import subprocess
 import sys
 import time
+from uuid import uuid4
 
 PACKAGE = "com.opendroid.aiagent"
 COMPONENT = PACKAGE + "/com.opendroid.ai.MainActivity"
@@ -39,6 +40,16 @@ def pss(output):
     return number(r"^\s*TOTAL(?: PSS:)?\s+(\d+)\b", output)
 
 
+def memory_summary(output):
+    # Summary rows are PSS KiB on both versions. Newer builds also show an RSS column.
+    values = {"pss_kib": pss(output)}
+    for name in ("Java Heap", "Native Heap", "Code", "Graphics", "Private Other", "System"):
+        match = re.search(r"^\s*" + name + r":\s+(\d+)", output, re.MULTILINE)
+        if match:
+            values[name.lower().replace(" ", "_") + "_kib"] = int(match[1])
+    return values
+
+
 def launch():
     result = shell(f"am start -S -W -n {COMPONENT}")
     if "Status: ok" not in result:
@@ -47,11 +58,14 @@ def launch():
 
 
 def verify_dashboard():
-    # Only inspect the synthetic UI. Never persist a hierarchy or include it in logs.
-    for _ in range(3):
-        if "New chat" in shell("uiautomator dump /sdcard/bench.xml >/dev/null && cat /sdcard/bench.xml"):
-            shell("rm -f /sdcard/bench.xml")
-            return
+    # Keep the hierarchy out of logs and clean up even after a failed launch.
+    path = f"/sdcard/opendroid-{uuid4().hex}.xml"
+    try:
+        for _ in range(3):
+            if "New chat" in shell(f"uiautomator dump {path} >/dev/null && cat {path}"):
+                return
+    finally:
+        shell(f"rm -f {path}")
     raise RuntimeError("Chat dashboard did not appear")
 
 
@@ -86,15 +100,19 @@ def measure():
     if after < before:
         raise RuntimeError("Frame counters reset")
     return dict(first_frame_ms=first_frame, frame_span_ms=span, idle_frames=after - before,
-                pss_kib=pss(shell(f"dumpsys meminfo {PACKAGE}")))
+                **memory_summary(shell(f"dumpsys meminfo {PACKAGE}")))
+
+
+def require_empty_emulator():
+    emulated = "1" in (shell("getprop ro.kernel.qemu"), shell("getprop ro.boot.qemu"))
+    if not emulated or shell(f"pm list packages -u {PACKAGE}"):
+        raise SystemExit("Requires one fresh emulator without OpenDroid installed")
 
 
 def main(apks):
     if len(apks) != 2 or any(not Path(apk).is_file() for apk in apks):
         raise SystemExit("Supply baseline and candidate APKs")
-    emulated = "1" in (shell("getprop ro.kernel.qemu"), shell("getprop ro.boot.qemu"))
-    if not emulated or shell(f"pm list packages {PACKAGE}"):
-        raise SystemExit("Requires one fresh emulator without OpenDroid installed")
+    require_empty_emulator()
     results = {"api": shell("getprop ro.build.version.sdk")}
     for label, apk in zip(("base", "candidate"), apks):
         # Only uninstall our own test installation, never an existing user's copy.
@@ -114,7 +132,7 @@ def main(apks):
                 print(label, samples[-1])
             results[label] = samples
             print(label, "median", {k: median(row[k] for row in samples) for k in samples[0]
-                                    if all(row[k] is not None for row in samples)})
+                                    if all(row.get(k) is not None for row in samples)})
             RESULTS.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
         finally:
             adb("uninstall", PACKAGE)

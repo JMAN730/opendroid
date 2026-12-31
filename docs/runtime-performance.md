@@ -57,3 +57,38 @@ scrolling and dictation, memory after leaving the graph, idle power with wake wo
 off and on, time to first token and steady-state generation rate. Avoid real conversations
 or credentials in traces. See [history query measurements](history-performance.md) for
 the independent database benchmarks.
+
+## Emulator comparison
+
+The Android runtime benchmark workflow compares two debug builds on the same fresh
+API 26 or 36 emulator. On PR creation it uses the base branch. On subsequent pushes
+it uses the previous head when available. The workflow runs for changes to this
+document, the benchmark script or its workflow. A manual run compares the selected
+ref against the default branch.
+
+To run locally, boot one **disposable** Android emulator without OpenDroid installed,
+disable system animations to match CI and put adb on PATH. Use two trusted debug
+APKs built with the same SDK and build options. Run from a scratch directory.
+
+```sh
+python3 /path/to/tools/benchmark_android.py /path/to/baseline.apk /path/to/candidate.apk
+```
+
+The harness installs each APK, seeds only the debug onboarding flag, warms it once,
+then performs five process-cold launches. It checks that the chat screen appears
+without entering personal data or granting microphone or accessibility access.
+It removes each test installation after sampling and writes runtime-results.json.
+The report contains only numbers and API version, never the UI hierarchy.
+
+- First frame is Activity Manager TotalTime. It can include splash rendering.
+- Frame span is the interval from the first intended vsync to the last completed
+  frame in the available gfxinfo buffer, sampled five seconds after launch returns.
+  This interval overlaps first-frame time. It does not measure input readiness.
+- Idle frames are the change in rendered frame count over three seconds.
+- PSS is proportional set size in KiB from dumpsys meminfo. Shared pages, JIT
+  compilation, host pressure and run order affect this value.
+
+The agent and MCP server resolve the same singleton action registry on first use.
+Registration now fills the destination map directly, preserving group order.
+Speech recognition checks availability when dictation starts. Opening chat no
+longer initializes a recognizer. First use may pay initialization cost.
