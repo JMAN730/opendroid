@@ -25,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -37,6 +38,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Attribution of the single shared agent state to chats, read from the session the agent
@@ -51,6 +53,7 @@ class ChatViewModelTaskAttributionTest {
         get() = ApplicationProvider.getApplicationContext()
 
     private val agent = FakeChatAgent()
+    private val menuQueries = AtomicInteger()
     private val collectors = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var database: OpenDroidDatabase
     private lateinit var repository: ConversationRepository
@@ -62,6 +65,11 @@ class ChatViewModelTaskAttributionTest {
     @Before
     fun setUp() {
         database = Room.inMemoryDatabaseBuilder(context, OpenDroidDatabase::class.java)
+            .setQueryCallback({ sql, _ ->
+                if (sql.contains("FROM chat_sessions ORDER BY updatedAt DESC", ignoreCase = true) &&
+                    !sql.contains("LIMIT", ignoreCase = true)
+                ) menuQueries.incrementAndGet()
+            }, { it.run() })
             .allowMainThreadQueries()
             .build()
         repository = ConversationRepository(database, database.conversationDao(), database.chatSessionDao())
@@ -72,7 +80,9 @@ class ChatViewModelTaskAttributionTest {
         }
         viewModel = ChatViewModel(agent, repository, newSettingsRepository())
         // ChatScreen keeps these collected; WhileSubscribed flows stand still without it.
-        collectors.launch { viewModel.sessions.collect {} }
+        collectors.launch { viewModel.currentSessionId.collect {} }
+        collectors.launch { viewModel.conversationHistory.collect {} }
+        collectors.launch { viewModel.chatError.collect {} }
         collectors.launch { viewModel.visibleAgentState.collect {} }
         collectors.launch { viewModel.runningSessionId.collect {} }
         awaitOnScreen(chatB)
@@ -82,6 +92,29 @@ class ChatViewModelTaskAttributionTest {
     fun tearDown() {
         collectors.cancel()
         database.close()
+    }
+
+    @Test
+    fun `current chat observers skip the full picker query until a menu subscriber arrives`() {
+        switchTo(chatA)
+        typeMessageIn(chatB)
+        assertEquals(0, menuQueries.get())
+        val menu = runBlocking { viewModel.sessions.first() }
+        assertEquals(chatB, menu.single { it.isCurrent }.id)
+        assertEquals(setOf(chatA, chatB, chatC), menu.map { it.id }.toSet())
+        assertEquals(1, menuQueries.get())
+        switchTo(chatC)
+        assertEquals(1, menuQueries.get())
+    }
+
+    @Test
+    fun `recovery card stays scoped when switching without opening the menu`() {
+        agent.chatError.value = serverError(chatA, requestId = "a", resumePlanId = null)
+        switchTo(chatA)
+        await("error in A") { viewModel.chatError.value?.sessionId == chatA }
+        switchTo(chatB)
+        await("no error in B") { viewModel.chatError.value == null }
+        assertEquals(0, menuQueries.get())
     }
 
     @Test
@@ -202,7 +235,7 @@ class ChatViewModelTaskAttributionTest {
         viewModel.approvePlan(context, "p1")
 
         await("runningSessionId == chat A") { viewModel.runningSessionId.value == chatA }
-        assertEquals(chatB, viewModel.sessions.value.single { it.isCurrent }.id)
+        assertEquals(chatB, viewModel.currentSessionId.value)
     }
 
     @Test
@@ -253,7 +286,7 @@ class ChatViewModelTaskAttributionTest {
 
     private fun awaitOnScreen(sessionId: String) {
         await("chat $sessionId on screen") {
-            viewModel.sessions.value.singleOrNull { it.isCurrent }?.id == sessionId
+            viewModel.currentSessionId.value == sessionId
         }
     }
 

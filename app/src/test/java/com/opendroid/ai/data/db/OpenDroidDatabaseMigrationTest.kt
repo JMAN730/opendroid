@@ -2,13 +2,18 @@ package com.opendroid.ai.data.db
 
 import android.app.Application
 import android.content.Context
+import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.opendroid.ai.data.db.entities.ChatSessionEntity
+import com.opendroid.ai.data.db.entities.ConversationEntity
 import com.opendroid.ai.di.DatabaseModule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -257,6 +262,102 @@ class OpenDroidDatabaseMigrationTest {
     }
 
     @Test
+    fun `migration 11 to 13 indexes history without changing existing rows`() {
+        helper.createDatabase(databasePath, 11).use { db ->
+            db.execSQL("INSERT INTO conversations (id, text, sender, timestamp, sessionId) VALUES ('a','hello','USER',7,'chat')")
+            db.execSQL("""
+                INSERT INTO notifications
+                (packageName, appName, title, text, timestamp, category, isAutoReplied, isRead, contactName)
+                VALUES ('app','App','title','message',9,'MESSAGE',0,0,'Alex')
+            """)
+            db.execSQL("""
+                INSERT INTO task_history (stepId, planId, description, actionType, paramsJson, success, timestamp)
+                VALUES ('step','plan','task','TEST','{}',1,8)
+            """)
+        }
+        val db = helper.runMigrationsAndValidate(databasePath, 13, true, OpenDroidDatabase.MIGRATION_11_13)
+        val queries = mapOf(
+            "SELECT text FROM conversations WHERE sessionId='chat' ORDER BY timestamp DESC, rowid DESC LIMIT 1" to "hello",
+            "SELECT text FROM notifications ORDER BY timestamp DESC LIMIT 1" to "message",
+            "SELECT text FROM notifications WHERE packageName='app' AND contactName='Alex' ORDER BY timestamp DESC" to "message",
+            "SELECT description FROM task_history WHERE planId='plan' ORDER BY timestamp, id" to "task"
+        )
+        for ((query, expected) in queries) {
+            db.query(query).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(expected, cursor.getString(0))
+            }
+            db.query("EXPLAIN QUERY PLAN $query").use { cursor ->
+                val plan = buildList {
+                    while (cursor.moveToNext()) add(cursor.getString(3))
+                }.joinToString()
+                assertTrue(plan, "USING INDEX" in plan && "TEMP B-TREE" !in plan)
+            }
+        }
+    }
+
+    @Test
+    fun `migration from 12 restores the index for scoped tail deletes`() {
+        helper.createDatabase(databasePath, 12).use { db ->
+            db.execSQL("INSERT INTO conversations (id, text, sender, timestamp, sessionId) VALUES ('a','hello','USER',7,'chat')")
+        }
+        val db = helper.runMigrationsAndValidate(databasePath, 13, true, OpenDroidDatabase.MIGRATION_12_13)
+        db.query("SELECT text FROM conversations WHERE sessionId='chat'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("hello", cursor.getString(0))
+        }
+        db.query("""
+            EXPLAIN QUERY PLAN DELETE FROM conversations WHERE sessionId='chat'
+            AND rowid >= (SELECT rowid FROM conversations WHERE id='a' AND sessionId='chat')
+        """).use { cursor ->
+            val plan = buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }.joinToString()
+            assertTrue(plan, "index_conversations_sessionId " in plan && "rowid>" in plan)
+        }
+    }
+
+    @Test
+    fun `session count includes inactive chats and distinguishes an empty database`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, OpenDroidDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val dao = database.chatSessionDao()
+            assertEquals(0, dao.observeCount().first())
+            dao.insert(ChatSessionEntity("a", "first", 1, 1, true))
+            dao.insert(ChatSessionEntity("b", "second", 2, 2))
+            assertEquals(2, dao.observeCount().first())
+            dao.delete("a")
+            assertEquals(1, dao.observeCount().first())
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun `recent chat keeps insertion order for timestamp ties and excludes other sessions`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, OpenDroidDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val dao = database.conversationDao()
+            val first = ConversationEntity("z", "one", "USER", 42, sessionId = "chat")
+            dao.insertMessage(first)
+            dao.insertMessage(first.copy(id = "a", text = "two"))
+            dao.insertMessage(first.copy(id = "b", sessionId = "other", timestamp = 43))
+            assertEquals(listOf("z", "a"), dao.getMessagesForSession("chat").first().map { it.id })
+            assertEquals("a", dao.getLastMessagesForSession("chat", 1).single().id)
+            assertTrue(dao.getLastMessagesForSession("chat", 0).isEmpty())
+            dao.deleteMessageAndAfter("chat", "b")
+            assertEquals(2, dao.getMessagesForSession("chat").first().size)
+            dao.deleteMessageAndAfter("chat", "a")
+            assertEquals("z", dao.getMessagesForSession("chat").first().single().id)
+            assertEquals("b", dao.getMessagesForSession("other").first().single().id)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun `the app's database builder upgrades a version 1 database without losing data`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         createVersion1Database(APP_DATABASE)
@@ -267,7 +368,7 @@ class OpenDroidDatabaseMigrationTest {
         val database = DatabaseModule.provideDatabase(context)
         try {
             val db = database.openHelper.writableDatabase
-            assertEquals(11, db.version)
+            assertEquals(13, db.version)
             db.query("SELECT `text`, `sessionId` FROM conversations WHERE `id` = 'msg-1'").use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals("hello", cursor.getString(0))

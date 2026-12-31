@@ -19,11 +19,11 @@ interface ConversationDao {
     suspend fun clearAll()
 
     /** Messages of a single chat session, oldest first, reactive to inserts/deletes. */
-    @Query("SELECT * FROM conversations WHERE sessionId = :sessionId ORDER BY timestamp ASC")
+    @Query("SELECT * FROM conversations WHERE sessionId = :sessionId ORDER BY timestamp ASC, rowid ASC")
     fun getMessagesForSession(sessionId: String): Flow<List<ConversationEntity>>
 
     /** Newest-first, capped at [limit]; callers wanting chronological order should reverse it. */
-    @Query("SELECT * FROM conversations WHERE sessionId = :sessionId ORDER BY timestamp DESC LIMIT :limit")
+    @Query("SELECT * FROM conversations WHERE sessionId = :sessionId ORDER BY timestamp DESC, rowid DESC LIMIT :limit")
     suspend fun getLastMessagesForSession(sessionId: String, limit: Int): List<ConversationEntity>
 
     /** Deletes a single message by id, regardless of which session it belongs to. */

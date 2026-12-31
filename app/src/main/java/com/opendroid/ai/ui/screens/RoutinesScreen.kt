@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.data.models.HabitRoutine
 import com.opendroid.ai.data.models.PlanStep
 import com.opendroid.ai.data.models.RoutineStatus
@@ -36,11 +37,11 @@ fun RoutinesScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val routinesUiState by viewModel.routinesUiState.collectAsState()
+    val routinesUiState by viewModel.routinesUiState.collectAsStateWithLifecycle()
     val suggestedRoutines = routinesUiState.suggested
     val activeRoutines = routinesUiState.active
-    val recentEvents by viewModel.recentEvents.collectAsState()
-    val habitLearningEnabled by viewModel.habitLearningEnabled.collectAsState()
+    val recentEvents by viewModel.recentEvents.collectAsStateWithLifecycle()
+    val habitLearningEnabled by viewModel.habitLearningEnabled.collectAsStateWithLifecycle()
 
     var isExecuting by remember { mutableStateOf<String?>(null) }
 

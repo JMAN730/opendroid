@@ -10,15 +10,18 @@ import com.opendroid.ai.core.agent.ChatErrorUiState
 import com.opendroid.ai.core.agent.primaryAction
 import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.ChatMessage
-import com.opendroid.ai.data.models.LLMConfig
+import com.opendroid.ai.data.repository.ChatPreferences
 import com.opendroid.ai.data.models.resolvedAutoMode
-import com.opendroid.ai.data.repository.ChatSession
 import com.opendroid.ai.data.repository.ConversationRepository
 import com.opendroid.ai.data.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -30,33 +33,29 @@ class ChatViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
-    val llmConfig: StateFlow<LLMConfig> = settingsRepository.llmConfig
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LLMConfig())
+    internal val chatPreferences = settingsRepository.chatPreferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChatPreferences())
 
-    // Scoped to whichever session is current; re-collects automatically when the
-    // user switches chats since the repository's flow is driven off the same
-    // reactive "current session" pointer that switchToSession() flips.
-    val conversationHistory: StateFlow<List<ChatMessage>> = conversationRepository.conversations
+    // ChatScreen and the agent indicators share one scalar Room observer. The menu
+    // is the only subscriber to session titles, so closing it releases the list.
+    val sessions = conversationRepository.sessions.flowOn(Dispatchers.Default)
+    val currentSessionId: StateFlow<String?> = conversationRepository.activeSessionId
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
-
-    /** Every chat session, most recently active first. */
-    val sessions: StateFlow<List<ChatSession>> = conversationRepository.sessions
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
-
-    /** Id of whichever session is current; null only before the very first session exists. */
-    val currentSessionId: StateFlow<String?> = conversationRepository.currentSessionId
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0),
             initialValue = null
+        )
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val conversationHistory: StateFlow<List<ChatMessage>> = currentSessionId
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else conversationRepository.getMessages(id)
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0),
+            initialValue = emptyList()
         )
 
     val agentState: StateFlow<AgentState> = agentLoop.agentState
@@ -68,9 +67,8 @@ class ChatViewModel @Inject constructor(
      * stays published so switching back to its own chat shows it again.
      */
     val chatError: StateFlow<ChatErrorUiState?> = combine(
-        agentLoop.chatError, sessions
-    ) { error, sessionList ->
-        val current = sessionList.firstOrNull { it.isCurrent }?.id
+        agentLoop.chatError, currentSessionId
+    ) { error, current ->
         error?.takeIf { it.sessionId == current }
     }.stateIn(
         scope = viewModelScope,
@@ -123,10 +121,9 @@ class ChatViewModel @Inject constructor(
      * background chat's activity to whatever the user happens to be looking at.
      */
     val visibleAgentState: StateFlow<AgentState> = combine(
-        agentState, agentLoop.activeTaskSessionId, agentLoop.proposedPlanSessionId, sessions
-    ) { state, activeTaskSessionId, proposedPlanSessionId, sessionList ->
+        agentState, agentLoop.activeTaskSessionId, agentLoop.proposedPlanSessionId, currentSessionId
+    ) { state, activeTaskSessionId, proposedPlanSessionId, current ->
         val taskSessionId = sessionOf(state, activeTaskSessionId, proposedPlanSessionId)
-        val current = sessionList.firstOrNull { it.isCurrent }?.id
         if (taskSessionId == null || taskSessionId == current) state else AgentState.Idle
     }.stateIn(
         scope = viewModelScope,
@@ -157,20 +154,14 @@ class ChatViewModel @Inject constructor(
 
     fun sendMessage(query: String, context: Context) {
         if (query.isBlank()) return
-        // Reads the live-collected [sessions] snapshot for the same reason
-        // [isCurrentSession] does - [sessions] is guaranteed to be actively collected by
-        // ChatScreen, [currentSessionId] is not. Passed straight through so AgentLoop pins
-        // this chat instead of re-resolving "current" itself at an arbitrary later moment.
-        val sessionId = sessions.value.firstOrNull { it.isCurrent }?.id
-        agentLoop.processQuery(query, context, sessionId)
+        agentLoop.processQuery(query, context, currentSessionId.value)
     }
 
     /** Id of the contact picker message the agent is waiting on; only its card is active. */
     val pendingContactPickerMessageId: StateFlow<String?> = agentLoop.pendingContactPickerMessageId
 
     fun selectContact(pickerMessageId: String, contact: Map<String, String>, context: Context) {
-        val sessionId = sessions.value.firstOrNull { it.isCurrent }?.id
-        agentLoop.answerContactPicker(pickerMessageId, contact, context, sessionId)
+        agentLoop.answerContactPicker(pickerMessageId, contact, context, currentSessionId.value)
     }
 
     /**
@@ -216,10 +207,10 @@ class ChatViewModel @Inject constructor(
 
     /** Clears the messages of the CURRENT chat only - other chats are untouched. */
     fun clearChat() {
-        val current = sessions.value.firstOrNull { it.isCurrent }?.id
-        if (current != null) cancelTaskIn(current)
+        val current = currentSessionId.value ?: return
+        cancelTaskIn(current)
         viewModelScope.launch {
-            conversationRepository.clearCurrentSession()
+            conversationRepository.clearSession(current)
         }
     }
 
@@ -243,7 +234,7 @@ class ChatViewModel @Inject constructor(
      * not - see its doc comment.
      */
     fun switchToSession(sessionId: String) {
-        if (isCurrentSession(sessionId)) return
+        if (currentSessionId.value == sessionId) return
         viewModelScope.launch {
             conversationRepository.switchToSession(sessionId)
         }
@@ -272,15 +263,6 @@ class ChatViewModel @Inject constructor(
             conversationRepository.ensureCurrentSessionId()
         }
     }
-
-    // Reads the live-collected [sessions] snapshot rather than [currentSessionId].value:
-    // currentSessionId is exposed for callers that actually collect it, but nothing in
-    // this ViewModel guarantees it is being collected, and an un-collected
-    // WhileSubscribed StateFlow never advances past its initial value. [sessions] is
-    // always actively collected by ChatScreen (it drives the chat picker itself), so by
-    // the time a user can tap switch/delete on a session row, its value is current.
-    private fun isCurrentSession(sessionId: String): Boolean =
-        sessions.value.any { it.id == sessionId && it.isCurrent }
 
     private fun cancelTaskIn(sessionId: String) {
         val owner = sessionOf(

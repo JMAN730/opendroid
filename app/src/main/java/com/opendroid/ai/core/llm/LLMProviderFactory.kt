@@ -90,8 +90,8 @@ class LLMProviderFactory @Inject constructor(
     }
 
     suspend fun getActiveProvider(): LLMProvider {
-        val config = settingsRepository.llmConfig.first()
-        return getProviderByName(ProviderCatalog.canonicalName(config.activeProvider))
+        val name = settingsRepository.activeProvider.first()
+        return getProviderByName(ProviderCatalog.canonicalName(name))
     }
 
     /**

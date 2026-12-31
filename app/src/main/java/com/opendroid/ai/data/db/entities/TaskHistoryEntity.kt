@@ -1,9 +1,15 @@
 package com.opendroid.ai.data.db.entities
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "task_history")
+@Entity(
+    tableName = "task_history",
+    indices = [
+        Index(value = ["planId", "timestamp"])
+    ]
+)
 data class TaskHistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val stepId: String,

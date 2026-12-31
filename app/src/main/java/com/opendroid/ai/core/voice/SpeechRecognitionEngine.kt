@@ -22,9 +22,7 @@ class SpeechRecognitionEngine(private val context: Context) {
     // captured token no longer matches and the delivery is dropped.
     private var activeSessionId = 0
 
-    init {
-        initializeRecognizer()
-    }
+    private var destroyed = false
 
     private fun initializeRecognizer() {
         if (SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -47,6 +45,9 @@ class SpeechRecognitionEngine(private val context: Context) {
         onPartialResult: (String) -> Unit = {},
         onError: (String) -> Unit
     ) {
+        // Both the chat and foreground service can exist without ever using dictation.
+        // Probe only for an actual request, and retry if a provider becomes available later.
+        if (!destroyed && speechRecognizer == null) initializeRecognizer()
         if (speechRecognizer == null) {
             onError("Speech recognition not available on this device")
             return
@@ -126,6 +127,7 @@ class SpeechRecognitionEngine(private val context: Context) {
         // (e.g. deliver a result) after this engine - and the Composable that owns it - has
         // been disposed.
         activeSessionId += 1
+        destroyed = true
         speechRecognizer?.destroy()
         speechRecognizer = null
     }

@@ -73,7 +73,7 @@ internal class LiteRTEngineHost(
         val maxOutputTokens = checkPromptFits(prompt, spec, maxTokens)
         mutex.withLock {
             inSession(engineFor(modelPath, spec), temperature) { session ->
-                PromptBudget.collectCapped(session.textChunks(prompt), maxOutputTokens) { emit(it) }
+                PromptBudget.streamCapped(session.textChunks(prompt), maxOutputTokens) { emit(it) }
             }
         }
     }

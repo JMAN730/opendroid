@@ -1,0 +1,78 @@
+name: Android runtime benchmark
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/runtime-benchmark.yml
+      - tools/benchmark_android.py
+      - tools/test_benchmark_android.py
+      - docs/runtime-performance.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 26
+            workload: empty
+            reference: base
+          - api: 36
+            workload: empty
+            reference: base
+          - api: 36
+            workload: empty
+            reference: previous
+            flags: --reverse
+          - api: 36
+            workload: history
+            reference: previous
+            flags: --history
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ (matrix.reference == 'previous' && github.event.before) || github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Build matching debug APKs
+        run: |
+          git -C baseline rev-parse HEAD
+          git rev-parse HEAD
+          (cd baseline && ./gradlew :app:assembleDebug)
+          ./gradlew :app:assembleDebug
+          python3 -m unittest discover -s tools -p 'test_benchmark_android.py'
+      - name: Enable runner access to KVM
+        run: sudo chown "$(id -u)" /dev/kvm
+      - name: Compare both builds on one disposable emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api >= 30 && 'google_apis' || 'default' }}
+          arch: x86_64
+          disable-animations: true
+          script: python3 -u tools/benchmark_android.py ${{ matrix.flags }} baseline/app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-api-${{ matrix.api }}-${{ matrix.reference }}-${{ matrix.workload }}
+          path: runtime-results.json
+          retention-days: 14

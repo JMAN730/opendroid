@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.social.domain.model.AutomationLevel
 import com.opendroid.ai.ui.screens.social.*
 import com.opendroid.ai.ui.theme.AppTheme
@@ -41,21 +42,10 @@ fun SocialScreen(
 
     var selectedTabIndex by remember { mutableIntStateOf(0) }
 
-    val accounts by viewModel.accounts.collectAsState()
-    val connectedAccounts by viewModel.connectedAccounts.collectAsState()
-    val posts by viewModel.posts.collectAsState()
-    val comments by viewModel.comments.collectAsState()
-    val unansweredComments by viewModel.unansweredComments.collectAsState()
-    val interactions by viewModel.interactions.collectAsState()
-    val campaigns by viewModel.campaigns.collectAsState()
-    val rules by viewModel.rules.collectAsState()
-    val auditLogs by viewModel.auditLogs.collectAsState()
-    val automationLevel by viewModel.automationLevel.collectAsState()
-    val summary by viewModel.analyticsSummary.collectAsState()
-    val insights by viewModel.insights.collectAsState()
-    val weeklyReport by viewModel.weeklyReport.collectAsState()
-    val isGenerating by viewModel.isGenerating.collectAsState()
-    val statusMessage by viewModel.statusMessage.collectAsState()
+    val connectedAccounts by viewModel.connectedAccounts.collectAsStateWithLifecycle()
+    val automationLevel by viewModel.automationLevel.collectAsStateWithLifecycle()
+    val isGenerating by viewModel.isGenerating.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
     val tabs = remember {
         listOf(
@@ -216,29 +206,29 @@ fun SocialScreen(
             ) { tabIndex ->
                 when (tabIndex) {
                     0 -> SocialOverviewTab(
-                        summary = summary,
-                        insights = insights,
-                        posts = posts,
-                        interactions = interactions,
+                        summary = viewModel.analyticsSummary.collectAsStateWithLifecycle().value,
+                        insights = viewModel.insights.collectAsStateWithLifecycle().value,
+                        posts = viewModel.posts.collectAsStateWithLifecycle().value,
+                        interactions = viewModel.interactions.collectAsStateWithLifecycle().value,
                         onNavigateToTab = { selectedTabIndex = it },
                         onApprovePost = { postId -> viewModel.approvePost(postId, false) }
                     )
                     1 -> SocialAccountsTab(
-                        accounts = accounts,
+                        accounts = viewModel.accounts.collectAsStateWithLifecycle().value,
                         onConnectAccount = { platform, creds, perms -> viewModel.connectAccount(platform, creds, perms) },
                         onDisconnectAccount = { accountId, platform -> viewModel.disconnectAccount(accountId, platform) },
                         onRevokeAccount = { accountId, platform -> viewModel.revokeAccount(accountId, platform) },
                         onRefresh = { viewModel.refreshAll() }
                     )
                     2 -> SocialInboxTab(
-                        interactions = interactions,
+                        interactions = viewModel.interactions.collectAsStateWithLifecycle().value,
                         onResolve = { id -> viewModel.resolveInteraction(id) },
                         onDismiss = { id -> viewModel.dismissInteraction(id) },
                         onReply = { id, text -> viewModel.replyToInteraction(id, text) },
                         onRefresh = { viewModel.refreshAll() }
                     )
                     3 -> SocialContentTab(
-                        posts = posts,
+                        posts = viewModel.posts.collectAsStateWithLifecycle().value,
                         isGenerating = isGenerating,
                         onGeneratePost = { topic, platform, tone, type -> viewModel.generatePost(topic, platform, tone, type) },
                         onCreateDraft = { platform, content, type, time -> viewModel.createDraft(platform, content, type, time) },
@@ -255,40 +245,40 @@ fun SocialScreen(
                         onRemoveHashtags = { content -> viewModel.removeHashtagsContent(content) }
                     )
                     4 -> SocialCalendarTab(
-                        posts = posts,
+                        posts = viewModel.posts.collectAsStateWithLifecycle().value,
                         onReschedulePost = { postId, time -> viewModel.schedulePost(postId, time) },
                         onPublishImmediately = { postId -> viewModel.publishPostNow(postId) },
                         onCancelSchedule = { postId -> viewModel.cancelPost(postId) },
                         onNavigateToComposer = { selectedTabIndex = 3 }
                     )
                     5 -> SocialCommentsTab(
-                        comments = comments,
-                        unansweredComments = unansweredComments,
+                        comments = viewModel.comments.collectAsStateWithLifecycle().value,
+                        unansweredComments = viewModel.unansweredComments.collectAsStateWithLifecycle().value,
                         onReplyToComment = { id, text -> viewModel.replyToComment(id, text) },
                         onIgnoreComment = { id -> viewModel.ignoreComment(id) },
                         onResolveInterruptedReply = { id, wasSent -> viewModel.resolveInterruptedReply(id, wasSent) },
                         onGenerateSuggestedReply = { comment, cb -> viewModel.generateReplyForComment(comment, cb) }
                     )
                     6 -> SocialCampaignsTab(
-                        campaigns = campaigns,
+                        campaigns = viewModel.campaigns.collectAsStateWithLifecycle().value,
                         isGenerating = isGenerating,
                         onCreateCampaign = { name, obj, days, platforms -> viewModel.createCampaign(name, obj, days, platforms) }
                     )
                     7 -> SocialAnalyticsTab(
-                        summary = summary,
-                        accounts = accounts,
-                        posts = posts,
+                        summary = viewModel.analyticsSummary.collectAsStateWithLifecycle().value,
+                        accounts = viewModel.accounts.collectAsStateWithLifecycle().value,
+                        posts = viewModel.posts.collectAsStateWithLifecycle().value,
                         onRefresh = { viewModel.refreshAll() }
                     )
                     8 -> SocialReportsTab(
-                        weeklyReport = weeklyReport,
-                        insights = insights,
+                        weeklyReport = viewModel.weeklyReport.collectAsStateWithLifecycle().value,
+                        insights = viewModel.insights.collectAsStateWithLifecycle().value,
                         onRegenerate = { viewModel.loadAnalyticsAndInsights() }
                     )
                     9 -> SocialSettingsTab(
                         currentLevel = automationLevel,
-                        rules = rules,
-                        auditLogs = auditLogs,
+                        rules = viewModel.rules.collectAsStateWithLifecycle().value,
+                        auditLogs = viewModel.auditLogs.collectAsStateWithLifecycle().value,
                         onSelectLevel = { lvl -> viewModel.setAutomationLevel(lvl) },
                         onSaveRule = { rule -> viewModel.saveRule(rule) },
                         onToggleRule = { id, enabled -> viewModel.toggleRule(id, enabled) },

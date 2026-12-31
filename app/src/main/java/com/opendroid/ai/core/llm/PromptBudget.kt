@@ -42,12 +42,14 @@ object PromptBudget {
 
     private fun isWholeToken(c: Char): Boolean = c.code >= 0x80 || c in '0'..'9'
 
-    private fun unitsAt(text: String, index: Int): Int {
-        val mergesIntoAsciiRun = !isWholeToken(text[index]) &&
-            (index == 0 || !isWholeToken(text[index - 1])) &&
-            (index == text.lastIndex || text[index + 1] !in '0'..'9')
-        return if (mergesIntoAsciiRun) 1 else UNITS_PER_TOKEN
-    }
+    private fun unitsFor(char: Char, previousWhole: Boolean, nextDigit: Boolean): Int =
+        if (isWholeToken(char) || previousWhole || nextDigit) UNITS_PER_TOKEN else 1
+
+    private fun unitsAt(text: String, index: Int): Int = unitsFor(
+        text[index],
+        previousWhole = index > 0 && isWholeToken(text[index - 1]),
+        nextDigit = index < text.lastIndex && text[index + 1] in '0'..'9'
+    )
 
     /** Estimates the token count of [text] as an upper bound, rounding up. */
     fun estimateTokens(text: String): Int =
@@ -125,12 +127,30 @@ object PromptBudget {
      */
     suspend fun collectCapped(chunks: Flow<String>, cap: Int, onText: suspend (String) -> Unit): String {
         val text = StringBuilder()
-        chunks.firstOrNull { chunk ->
+        streamCapped(chunks, cap) { chunk ->
             text.append(chunk)
             onText(chunk)
-            estimateTokens(text.toString()) >= cap
         }
         return text.toString()
+    }
+
+    /** Stream without retaining a second copy of the reply. Empty chunks leave the boundary intact. */
+    internal suspend fun streamCapped(chunks: Flow<String>, cap: Int, onText: suspend (String) -> Unit) {
+        var units = 0L
+        var previousWhole = false
+        var previousMerged = false
+        chunks.firstOrNull { chunk ->
+            for (char in chunk) {
+                // A digit also promotes the preceding merged character, even across chunks.
+                if (previousMerged && char in '0'..'9') units += UNITS_PER_TOKEN - 1
+                val cost = unitsFor(char, previousWhole, nextDigit = false)
+                units += cost
+                previousMerged = cost == 1
+                previousWhole = isWholeToken(char)
+            }
+            onText(chunk)
+            (units + UNITS_PER_TOKEN - 1) / UNITS_PER_TOKEN >= cap
+        }
     }
 
     /**

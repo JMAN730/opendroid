@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.LLMConfig
 import com.opendroid.ai.data.models.OllamaTimeout
@@ -53,7 +54,6 @@ import com.opendroid.ai.ui.theme.*
 import com.opendroid.ai.ui.viewmodel.SettingsViewModel
 import com.opendroid.ai.data.db.entities.ModelEntity
 import com.opendroid.ai.data.db.entities.ModelStatus
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.filled.PlayArrow
@@ -84,15 +84,15 @@ fun SettingsScreen(
     onNavigateToRoutines: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val config by viewModel.llmConfig.collectAsState()
-    val connectionResults by viewModel.connectionResults.collectAsState()
-    val dbModels by viewModel.allModels.collectAsState()
-    val storageInfo by viewModel.storageInfo.collectAsState()
-    val hfToken by viewModel.huggingFaceToken.collectAsState()
-    val providerCredentialRecoveryState by viewModel.providerCredentialRecoveryState.collectAsState()
-    val providerCredentialPersistenceState by viewModel.providerCredentialPersistenceState.collectAsState()
-    val mcpConfigRecoveryState by viewModel.mcpConfigRecoveryState.collectAsState()
-    val mcpResetFailed by viewModel.mcpResetFailed.collectAsState()
+    val config by viewModel.llmConfig.collectAsStateWithLifecycle()
+    val connectionResults by viewModel.connectionResults.collectAsStateWithLifecycle()
+    val dbModels by viewModel.allModels.collectAsStateWithLifecycle()
+    val storageInfo by viewModel.storageInfo.collectAsStateWithLifecycle()
+    val hfToken by viewModel.huggingFaceToken.collectAsStateWithLifecycle()
+    val providerCredentialRecoveryState by viewModel.providerCredentialRecoveryState.collectAsStateWithLifecycle()
+    val providerCredentialPersistenceState by viewModel.providerCredentialPersistenceState.collectAsStateWithLifecycle()
+    val mcpConfigRecoveryState by viewModel.mcpConfigRecoveryState.collectAsStateWithLifecycle()
+    val mcpResetFailed by viewModel.mcpResetFailed.collectAsStateWithLifecycle()
 
     val providers = listOf(
         "Google Gemini",
@@ -386,8 +386,8 @@ fun SettingsScreen(
                             }
                         }
 
-                        val modelsLoading by viewModel.modelsLoading.collectAsState()
-                        val modelFetchNotice by viewModel.modelFetchNotice.collectAsState()
+                        val modelsLoading by viewModel.modelsLoading.collectAsStateWithLifecycle()
+                        val modelFetchNotice by viewModel.modelFetchNotice.collectAsStateWithLifecycle()
                         val fetchedModels = config.modelCache[config.activeProvider] ?: emptyList()
                         var modelDropdownExpanded by remember { mutableStateOf(false) }
 
@@ -933,8 +933,8 @@ fun SettingsScreen(
                                 colors = CardDefaults.cardColors(containerColor = CardBackground.copy(alpha = 0.3f))
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    val validationStatus by viewModel.huggingFaceValidationStatus.collectAsState()
-                                    val lastVerified by viewModel.huggingFaceLastVerified.collectAsState()
+                                    val validationStatus by viewModel.huggingFaceValidationStatus.collectAsStateWithLifecycle()
+                                    val lastVerified by viewModel.huggingFaceLastVerified.collectAsStateWithLifecycle()
                                     var showToken by remember { mutableStateOf(false) }
 
                                     OutlinedTextField(
@@ -2562,7 +2562,7 @@ fun SettingsScreen(
         }
     }
 
-    val localImportStatus by viewModel.localImportStatus.collectAsState()
+    val localImportStatus by viewModel.localImportStatus.collectAsStateWithLifecycle()
 
     if (showAuthRequiredDialog != null) {
         AlertDialog(

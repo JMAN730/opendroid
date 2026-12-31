@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.core.memory.MacroRecording
 import com.opendroid.ai.data.db.entities.TaskHistoryEntity
 import com.opendroid.ai.data.db.entities.UnknownActionEntity
@@ -41,8 +42,8 @@ fun LogsScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Execution Logs", "Action Errors")
 
-    val history by viewModel.taskHistory.collectAsState()
-    val actionErrors by viewModel.unknownActions.collectAsState()
+    val history = if (selectedTab == 0) viewModel.taskHistory.collectAsStateWithLifecycle().value else emptyList()
+    val actionErrors = if (selectedTab == 1) viewModel.unknownActions.collectAsStateWithLifecycle().value else emptyList()
     var selectedRunForMacro by remember { mutableStateOf<List<TaskHistoryEntity>?>(null) }
     var macroName by remember { mutableStateOf("") }
     var macroSaveError by remember { mutableStateOf<String?>(null) }
@@ -139,7 +140,7 @@ fun LogsScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            items(history) { log ->
+                            items(history, key = { it.id }) { log ->
                                 HistoryLogCard(
                                     log = log,
                                     onSaveAsMacro = saveableRuns[log.id]?.let { run ->
@@ -166,7 +167,7 @@ fun LogsScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            items(actionErrors) { error ->
+                            items(actionErrors, key = { it.id }) { error ->
                                 UnknownActionCard(error = error)
                             }
                         }

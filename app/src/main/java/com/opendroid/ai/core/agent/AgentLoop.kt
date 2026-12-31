@@ -398,16 +398,21 @@ interface ChatAgent {
 @Singleton
 class AgentLoop @Inject constructor(
     private val intentClassifier: IntentClassifier,
-    private val llmProviderFactory: LLMProviderFactory,
-    private val planManager: PlanManager,
-    private val actionDispatcher: ActionDispatcher,
+    private val providers: dagger.Lazy<LLMProviderFactory>,
+    private val plans: dagger.Lazy<PlanManager>,
+    private val actionDispatcher: dagger.Lazy<ActionDispatcher>,
     private val actionSequenceExecutor: ActionSequenceExecutor,
-    private val memoryManager: MemoryManager,
+    private val memory: dagger.Lazy<MemoryManager>,
     private val conversationRepository: ConversationRepository,
     private val settingsRepository: com.opendroid.ai.data.repository.SettingsRepository,
     private val reEvalEngine: dagger.Lazy<ReEvaluationEngine>,
-    private val macroPlanExpander: MacroPlanExpander
+    private val macroPlanExpander: dagger.Lazy<MacroPlanExpander>
 ) : ChatAgent {
+    // Observing idle agent state must not build the inference, extraction or planning graphs.
+    private val llmProviderFactory get() = providers.get()
+    private val planManager get() = plans.get()
+    private val memoryManager get() = memory.get()
+
     // SupervisorJob so one failed task can't cancel the scope for every later one, and
     // a handler so anything that still escapes a launch is logged rather than fatal.
     private val scope = CoroutineScope(
@@ -1458,7 +1463,7 @@ class AgentLoop @Inject constructor(
      * unexpanded plan in place so AUTO fails closed on RUN_MACRO.
      */
     private suspend fun planReadyForApproval(plan: Plan, context: Context): Plan {
-        val expanded = macroPlanExpander.expand(plan)
+        val expanded = macroPlanExpander.get().expand(plan)
         if (expanded.steps.map { Triple(it.stepId, it.action, it.params) } ==
             plan.steps.map { Triple(it.stepId, it.action, it.params) }
         ) {
@@ -1540,7 +1545,7 @@ class AgentLoop @Inject constructor(
             // Redaction must be based on the dispatcher's canonical mapped action,
             // not the raw plan action string — the dispatcher accepts non-canonical
             // names (e.g. "EMAIL", "send-email") that still execute as SEND_EMAIL.
-            val canonicalActionName = actionDispatcher.canonicalActionName(stepToExecute.action, resolvedParams)
+            val canonicalActionName = actionDispatcher.get().canonicalActionName(stepToExecute.action, resolvedParams)
 
             try {
                 memoryManager.logTaskExecution(
@@ -2016,7 +2021,7 @@ class AgentLoop @Inject constructor(
         }
 
         return NeedsInputRetry(
-            actionDispatcher.execute(actionName, resolvedParams, context),
+            actionDispatcher.get().execute(actionName, resolvedParams, context),
             resolvedParams
         )
     }
@@ -2067,11 +2072,11 @@ class AgentLoop @Inject constructor(
         val paramKey = paramKeyForNeedsInput(needsInput, actionName)
         val newParams = originalParams.toMutableMap().apply { put(paramKey, answer) }
         val result = dispatchNeedsInputAnswer(
-            canonicalActionName = actionDispatcher.canonicalActionName(actionName, newParams),
+            canonicalActionName = actionDispatcher.get().canonicalActionName(actionName, newParams),
             paramKey = paramKey,
             params = newParams,
             ask = { question -> askNeedsInputConfirmation(question, sessionId) },
-            dispatch = { params -> actionDispatcher.execute(actionName, params, context) }
+            dispatch = { params -> actionDispatcher.get().execute(actionName, params, context) }
         )
         return NeedsInputRetry(result, newParams)
     }

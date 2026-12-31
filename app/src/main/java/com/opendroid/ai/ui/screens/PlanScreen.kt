@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.opendroid.ai.data.models.Plan
 import com.opendroid.ai.data.models.PlanStatus
 import com.opendroid.ai.data.models.PlanStep
@@ -38,8 +39,8 @@ fun PlanScreen(
     viewModel: PlanViewModel,
     modifier: Modifier = Modifier
 ) {
-    val currentPlan by viewModel.currentPlan.collectAsState()
-    val planHistory by viewModel.planHistory.collectAsState()
+    val currentPlan by viewModel.currentPlan.collectAsStateWithLifecycle()
+    val planHistory by viewModel.planHistory.collectAsStateWithLifecycle()
     
     var selectedPlanId by remember { mutableStateOf<String?>(null) }
     val displayPlan = if (selectedPlanId != null) {

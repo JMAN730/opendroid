@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.opendroid.ai.core.security.CredentialStoreResult
 import com.opendroid.ai.core.security.ProviderCredentialId
@@ -19,6 +20,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -28,6 +31,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsRepositoryProviderCredentialsTest {
+
+    @Test
+    fun `unrelated changes never retrigger wake word detection`() = runBlocking {
+        fun settings(config: LLMConfig) = preferencesOf(LLM_CONFIG_KEY to Json.encodeToString(config))
+        val enabled = LLMConfig(wakeWordEnabled = true)
+        val store = object : DataStore<Preferences> by newDataStore() {
+            override val data = flowOf(
+                settings(LLMConfig()), settings(enabled), settings(enabled.copy(isDarkMode = false)),
+                settings(enabled.copy(activeProvider = "OpenAI")), settings(LLMConfig())
+            )
+        }
+        val repository = SettingsRepository(store, InMemoryProviderCredentialStore(), runStartupMigration = false)
+        assertEquals(listOf(false, true, false), repository.wakeWordEnabled.toList())
+    }
+
+    @Test
+    fun `preference observers skip credential reads and preserve opt ins and revoked grants`() = runBlocking {
+        val store = newDataStore()
+        val credentials = InMemoryProviderCredentialStore(unavailable = true)
+        val repository = SettingsRepository(store, credentials, runStartupMigration = false)
+        assertFalse(repository.wakeWordEnabled.first())
+        assertTrue(repository.darkMode.first())
+        store.edit {
+            it[LLM_CONFIG_KEY] = Json.encodeToString(
+                LLMConfig(
+                    activeProvider = "OpenAI", isDarkMode = false, wakeWordEnabled = true,
+                    apiKeys = mapOf("OpenAI" to "legacy"), autoMode = AutoMode.AUTO, grantedActions = emptyMap()
+                )
+            )
+        }
+        assertTrue(repository.wakeWordEnabled.first())
+        assertFalse(repository.darkMode.first())
+        assertEquals("OpenAI", repository.activeProvider.first())
+        assertEquals(ChatPreferences(AutoMode.AUTO, emptySet()), repository.chatPreferences.first())
+        // This fake transitions to recovery on any read attempt.
+        assertEquals(ProviderCredentialRecoveryState.Ready, credentials.recoveryState.value)
+        assertTrue(repository.llmConfig.first().apiKeys.isEmpty())
+        assertEquals(ProviderCredentialRecoveryState.CredentialsMustBeReentered, credentials.recoveryState.value)
+    }
 
     @Test
     fun `legacy LLMConfig credentials are migrated then stripped from the DataStore JSON`() = runBlocking {

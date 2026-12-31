@@ -32,7 +32,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import android.os.Build
@@ -110,8 +109,7 @@ class OpenDroidAccessibilityService : AccessibilityService() {
         registerReceiver(screenStateReceiver, filter)
 
         serviceScope.launch {
-            settingsRepository.llmConfig
-                .map { it.showFloatingButton }
+            settingsRepository.showFloatingButton
                 .collectLatest { show ->
                     showFloatingButtonSetting = show
                     refreshFloatingButtonVisibility()
@@ -372,9 +370,7 @@ class OpenDroidAccessibilityService : AccessibilityService() {
         private var state: AgentState = AgentState.Idle
 
         private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1500
             repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
             addUpdateListener { animation ->
                 val value = animation.animatedValue as Float
                 pulseRadius = value * dpToPx(8f)
@@ -395,33 +391,19 @@ class OpenDroidAccessibilityService : AccessibilityService() {
             this.state = newState
 
             animator.cancel()
-            when (newState) {
-                is AgentState.Thinking -> {
-                    animator.duration = 600
-                    animator.repeatMode = ValueAnimator.RESTART
-                }
-                is AgentState.Listening -> {
-                    animator.duration = 1000
-                    animator.repeatMode = ValueAnimator.REVERSE
-                }
-                is AgentState.Speaking -> {
-                    animator.duration = 800
-                    animator.repeatMode = ValueAnimator.REVERSE
-                }
-                else -> {
-                    animator.duration = 2000
-                    animator.repeatMode = ValueAnimator.REVERSE
-                }
-            }
-            if (isAttachedToWindow) {
-                animator.start()
-            }
+            if (isAttachedToWindow) startPulseIfVisible()
             invalidate()
+        }
+
+        private fun startPulseIfVisible() {
+            animator.duration = state.overlayPulseMillis() ?: return
+            animator.repeatMode = if (state is AgentState.Thinking) ValueAnimator.RESTART else ValueAnimator.REVERSE
+            animator.start()
         }
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            animator.start()
+            startPulseIfVisible()
         }
 
         override fun onDetachedFromWindow() {
@@ -463,7 +445,7 @@ class OpenDroidAccessibilityService : AccessibilityService() {
             glowPaint.color = color
             glowPaint.style = Paint.Style.STROKE
 
-            if (state is AgentState.Listening || state is AgentState.Thinking || state is AgentState.Speaking) {
+            if (state.overlayPulseMillis() != null) {
                 glowPaint.strokeWidth = dpToPx(1.5f)
                 glowPaint.alpha = pulseAlpha
                 canvas.drawCircle(cx, cy, radius + pulseRadius, glowPaint)
@@ -664,4 +646,12 @@ class OpenDroidAccessibilityService : AccessibilityService() {
 
         fun getInstance(): OpenDroidAccessibilityService? = instance
     }
+}
+
+/** Only states drawing a pulse should schedule continuous overlay redraws. */
+internal fun AgentState.overlayPulseMillis(): Long? = when (this) {
+    is AgentState.Thinking -> 600L
+    is AgentState.Listening -> 1000L
+    is AgentState.Speaking -> 800L
+    else -> null
 }

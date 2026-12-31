@@ -39,8 +39,8 @@ class OpenDroidNavigationBackStackTest {
         }
     }
 
-    private fun TestNavHostController.attachGraph() {
-        graph = createGraph(startDestination = OpenDroidRoutes.SPLASH) {
+    private fun TestNavHostController.attachGraph(start: String = OpenDroidRoutes.SPLASH) {
+        graph = createGraph(startDestination = start) {
             ALL_ROUTES.forEach { route -> composable(route) {} }
         }
     }
@@ -49,6 +49,27 @@ class OpenDroidNavigationBackStackTest {
 
     private val NavHostController.routeStack: List<String>
         get() = currentBackStack.value.mapNotNull { it.destination.route }
+
+    @Test
+    fun `a resolved start skips splash and preserves back navigation after onboarding`() {
+        val controller = emptyController().apply { attachGraph(OpenDroidRoutes.ONBOARDING) }
+        assertEquals(listOf(OpenDroidRoutes.ONBOARDING), controller.routeStack)
+        controller.navigateAfterOnboarding()
+        assertEquals(listOf(OpenDroidRoutes.MAIN), controller.routeStack)
+        assertFalse(controller.popBackStack())
+    }
+
+    @Test
+    fun `a graph with a resolved start restores an older stack without replaying splash`() {
+        val original = newController()
+        original.navigateAfterSplash(isOnboardingCompleted = true)
+        original.navigate(OpenDroidRoutes.PERMISSIONS)
+        val restored = emptyController().apply {
+            restoreState(original.saveState())
+            attachGraph(OpenDroidRoutes.MAIN)
+        }
+        assertEquals(listOf(OpenDroidRoutes.MAIN, OpenDroidRoutes.PERMISSIONS), restored.routeStack)
+    }
 
     @Test
     fun `splash is dropped when onboarding has already been completed`() {
